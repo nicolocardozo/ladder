@@ -110,6 +110,15 @@ export async function listFiles(path: string, limit = 20000): Promise<string[]> 
 }
 
 /**
+ * Files git ignores (.env, build output): ignored files one by one, and a folder that is ignored as a whole as a single
+ * entry ending in "/", so git never walks node_modules. At most `limit`.
+ */
+export async function listIgnored(path: string, limit = 5000): Promise<string[]> {
+  const out = await git(path, ['ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '-z'])
+  return out.split('\0').filter(Boolean).slice(0, limit)
+}
+
+/**
  * Untracked files matching the patterns (`--exclude-from` or `--exclude`), under the given rules only: not the standard ignores.
  * `node_modules` (even nested) is excluded with a pathspec and not with `--exclude`: this way git doesn't enter it
  * (on 120k files, 7 ms instead of 95), whereas an `--exclude=node_modules/` pattern would list them all.

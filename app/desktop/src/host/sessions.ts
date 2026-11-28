@@ -92,7 +92,7 @@ import { COMMIT_BODY_MAX, PR_BODY_MAX, isTextBlocked, stripControl } from './tex
 import { codexDefaults } from './codex/environment'
 import { codexText, codexTitle, smallCodexModel } from './codex/title'
 import { clipTitle, inTitleQueue, issueRef, teamPrefixes, titlePrompt, withIssue } from './titles'
-import { insideRoot, listTree, mediaInfo, readText, RootWatcher, writeText } from './files'
+import { insideRoot, listDir, listTree, mediaInfo, readText, RootWatcher, writeText } from './files'
 import { BranchMapService, type BranchMapRow, type BranchMapSource } from './branch-map'
 import { createBranch, listLocalBranches, switchBranch } from './branches'
 import { FileRoots } from './file-roots'
@@ -1515,6 +1515,8 @@ export class Host {
       // Files, diff and history.
       case 'fs.tree':
         return listTree(this.knownRoot(command.root))
+      case 'fs.dir':
+        return listDir(this.knownRoot(command.root), command.path)
       case 'fs.read':
         return readText(this.knownRoot(command.root), command.path, this.fileRoots.idFor(this.knownRoot(command.root)))
       // ── File media and reveal ──

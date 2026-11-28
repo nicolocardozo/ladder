@@ -6,10 +6,11 @@ import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { t } from '@shared/i18n'
 import { cleanEnv } from '@shared/env'
 import { fileUrl, imageSize, isKnownRev, isTextExtension, SNIFF_BYTES, sniffType } from '@shared/file-type'
-import type { FileContent, FileMedia, FileTree, FileWriteResult } from '@shared/protocol'
-import { git, isBinary, listFiles, MAX_TEXT_BYTES, repoInfo, statusMap } from './git'
+import type { FileContent, FileMedia, FileTree, FileWriteResult, FsDirEntry, FsDirListing } from '@shared/protocol'
+import { git, isBinary, listFiles, listIgnored, MAX_TEXT_BYTES, repoInfo, statusMap } from './git'
 
 const MAX_FILES = 20000
+const MAX_DIR_ENTRIES = 5000
 /** Folders skipped in folders without git, where there is no .gitignore to follow. */
 const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'build', 'out', '.next', '.turbo', '.cache', '.venv', '__pycache__', 'DerivedData'])
 
@@ -27,10 +28,11 @@ export function insideRoot(root: string, rel: string): string {
 export async function listTree(root: string): Promise<FileTree> {
   const info = await repoInfo(root)
   if (info.isGit) {
-    const [files, status] = await Promise.all([listFiles(root, MAX_FILES + 1), statusMap(root).catch(() => ({}))])
-    return { root, isGit: true, files: files.slice(0, MAX_FILES), status, truncated: files.length > MAX_FILES }
+    const [files, status, ignored] = await Promise.all([listFiles(root, MAX_FILES + 1), statusMap(root).catch(() => ({})), listIgnored(root).catch(() => [])])
+    return { root, isGit: true, files: files.slice(0, MAX_FILES), ignored: ignored.filter((p) => p !== '.DS_Store' && !p.endsWith('/.DS_Store')), status, truncated: files.length > MAX_FILES }
   }
   const files: string[] = []
+  const skipped: string[] = []
   const queue = [root]
   while (queue.length > 0 && files.length <= MAX_FILES) {
     const dir = queue.shift()!
@@ -40,12 +42,30 @@ export async function listTree(root: string): Promise<FileTree> {
       const absolute = join(dir, entry.name)
       if (entry.isDirectory()) {
         if (!SKIP_DIRS.has(entry.name)) queue.push(absolute)
+        else if (entry.name !== '.git') skipped.push(`${relative(root, absolute)}/`)
       } else if (entry.isFile() || entry.isSymbolicLink()) {
         files.push(relative(root, absolute))
       }
     }
   }
-  return { root, isGit: false, files: files.slice(0, MAX_FILES), status: {}, truncated: files.length > MAX_FILES }
+  return { root, isGit: false, files: files.slice(0, MAX_FILES), ignored: skipped, status: {}, truncated: files.length > MAX_FILES }
+}
+
+/** One folder of the root, for the ignored folders the tree does not list up front. */
+export async function listDir(root: string, rel: string): Promise<FsDirListing> {
+  const absolute = insideRoot(root, rel)
+  const entries = await readdir(absolute, { withFileTypes: true })
+  const out: FsDirEntry[] = await Promise.all(
+    entries
+      .filter((entry) => entry.name !== '.DS_Store' && entry.name !== '.git')
+      .map(async (entry) => ({
+        name: entry.name,
+        // A symlink to a folder (pnpm's node_modules are full of them) opens like a folder; a broken one stays a file.
+        dir: entry.isSymbolicLink() ? await stat(join(absolute, entry.name)).then((s) => s.isDirectory(), () => false) : entry.isDirectory()
+      }))
+  )
+  out.sort((a, b) => (a.dir === b.dir ? a.name.localeCompare(b.name) : a.dir ? -1 : 1))
+  return { entries: out.slice(0, MAX_DIR_ENTRIES), truncated: out.length > MAX_DIR_ENTRIES }
 }
 
 /** Metadata of a non-text file (or SVG) from its first bytes; `rootId` null: no URL. */

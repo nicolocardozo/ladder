@@ -3,7 +3,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { ChevronDown, ChevronRight, ExternalLink, File, Folder, FolderOpen, MessageSquarePlus, Search, X, Pencil } from 'lucide-react'
-import type { ChatItem, FileContent, FileTree, GitStatusCode } from '@shared/protocol'
+import { themeById } from '@shared/themes.generated'
+import { useSettings } from '@/hooks/use-theme'
+import type { ChatItem, FileContent, FileTree, FsDirEntry, FsDirListing, GitStatusCode } from '@shared/protocol'
 import { resolveLang } from '@/components/chat/highlighter'
 import { request } from '@/lib/host-client'
 import { cn } from '@/lib/utils'
@@ -19,11 +21,51 @@ interface TreeNode {
   path: string
   dir: boolean
   children: TreeNode[]
+  /** Ignored by git (or skipped without git): shown dimmed. */
+  ignored?: boolean
+  /** Ignored folder whose entries are read from disk when it is opened. */
+  lazy?: boolean
+  /** Not a file: a line of text inside a lazy folder (reading, error, cut list). */
+  note?: string
 }
+
+/**
+ * Entries of the lazy folders opened so far. `nodes` stays on screen while a newer tree re-reads the folder; `gen` is
+ * the tree generation the entries come from, `asked` the last one a read was started for.
+ */
+type LazyEntry = { nodes: TreeNode[] | null; gen: number; asked: number }
+type LazyEntries = Map<string, LazyEntry>
 
 interface Row {
   node: TreeNode
   depth: number
+}
+
+type FileIcons = typeof import('@/lib/file-icons')
+// The icon maps weigh several hundred KB: loaded with the first files panel, not with the app.
+let fileIcons: FileIcons | null = null
+let loadingIcons: Promise<FileIcons> | null = null
+
+function useFileIcons(): FileIcons | null {
+  const [icons, setIcons] = useState(fileIcons)
+  useEffect(() => {
+    if (icons) return
+    loadingIcons ??= import('@/lib/file-icons').then((module) => (fileIcons = module))
+    let cancelled = false
+    loadingIcons.then((module) => !cancelled && setIcons(module)).catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [icons])
+  return icons
+}
+
+/** Icon of a tree row: the Material Icon Theme picture, or the plain outline until the icons load or if there is none. */
+function TreeIcon({ icons, name, dir, open, lightTheme, className }: { icons: FileIcons | null; name: string; dir: boolean; open: boolean; lightTheme: boolean; className?: string }) {
+  const url = icons ? (dir ? icons.folderIconUrl(name, open, lightTheme) : icons.fileIconUrl(name, lightTheme)) : null
+  if (url) return <img src={url} alt="" aria-hidden draggable={false} className={cn('size-4 shrink-0', className)} />
+  const Fallback = dir ? (open ? FolderOpen : Folder) : File
+  return <Fallback aria-hidden className={cn('size-3.5 shrink-0 text-muted-foreground', className)} />
 }
 
 const STATUS_LABEL: Record<GitStatusCode, string> = { M: 'Modified', A: 'Added', D: 'Deleted', '?': 'Untracked', U: 'Conflicted' }
@@ -32,11 +74,12 @@ const expandedByRoot = new Map<string, Set<string>>()
 const openByRoot = new Map<string, { path: string; line: number | null; nonce: number } | null>()
 let handledNonce = 0
 
-function buildTree(files: string[]): TreeNode {
+function buildTree(files: string[], ignored: string[]): TreeNode {
   const root: TreeNode = { name: '', path: '', dir: true, children: [] }
   const dirs = new Map<string, TreeNode>([['', root]])
-  for (const file of files) {
-    const parts = file.split('/')
+  const add = (entry: string, flag: boolean) => {
+    const folder = entry.endsWith('/')
+    const parts = (folder ? entry.slice(0, -1) : entry).split('/')
     let parent = root
     let prefix = ''
     for (let i = 0; i < parts.length - 1; i++) {
@@ -49,8 +92,17 @@ function buildTree(files: string[]): TreeNode {
       }
       parent = dir
     }
-    parent.children.push({ name: parts[parts.length - 1], path: file, dir: false, children: [] })
+    const name = parts[parts.length - 1]
+    const path = prefix ? `${prefix}/${name}` : name
+    if (folder) {
+      if (dirs.has(path)) return
+      const dir: TreeNode = { name, path, dir: true, children: [], ignored: true, lazy: true }
+      dirs.set(path, dir)
+      parent.children.push(dir)
+    } else parent.children.push({ name, path, dir: false, children: [], ...(flag ? { ignored: true } : {}) })
   }
+  for (const file of files) add(file, false)
+  for (const entry of ignored) add(entry, true)
   const sort = (node: TreeNode) => {
     node.children.sort((a, b) => (a.dir === b.dir ? a.name.localeCompare(b.name) : a.dir ? -1 : 1))
     for (const child of node.children) if (child.dir) sort(child)
@@ -59,13 +111,29 @@ function buildTree(files: string[]): TreeNode {
   return root
 }
 
-function flatten(node: TreeNode, expanded: Set<string>, depth = 0, out: Row[] = []): Row[] {
-  for (const child of node.children) {
+const noteNode = (parent: string, note: string): TreeNode => ({ name: note, path: `${parent}/\0${note}`, dir: false, children: [], note })
+
+function childrenOf(node: TreeNode, lazy: LazyEntries): TreeNode[] {
+  if (!node.lazy) return node.children
+  return lazy.get(node.path)?.nodes ?? [noteNode(node.path, t('Reading folder…'))]
+}
+
+function flatten(node: TreeNode, expanded: Set<string>, lazy: LazyEntries, depth = 0, out: Row[] = []): Row[] {
+  for (const child of childrenOf(node, lazy)) {
     out.push({ node: child, depth })
-    if (child.dir && expanded.has(child.path)) flatten(child, expanded, depth + 1, out)
+    if (child.dir && expanded.has(child.path)) flatten(child, expanded, lazy, depth + 1, out)
   }
   return out
 }
+
+const lazyNode = (parent: string, entry: FsDirEntry): TreeNode => ({
+  name: entry.name,
+  path: `${parent}/${entry.name}`,
+  dir: entry.dir,
+  children: [],
+  ignored: true,
+  ...(entry.dir ? { lazy: true } : {})
+})
 
 /** Last turn that touched each file, numbered as in the chat. */
 function touchedByTurn(items: ChatItem[]): Map<string, number> {
@@ -103,6 +171,11 @@ export function FilesPanel({ projectId, root, items, composerKey, request: openR
     setOpenState(value)
   }
   const [expanded, setExpanded] = useState<Set<string>>(() => expandedByRoot.get(root) ?? new Set())
+  const [lazy, setLazy] = useState<LazyEntries>(() => new Map())
+  // Bumped by every tree read: the open ignored folders are read again, without emptying them meanwhile.
+  const [treeGen, setTreeGen] = useState(0)
+  const lightTheme = useSettings((s) => themeById(s.theme).appearance === 'light')
+  const icons = useFileIcons()
   const version = useApp((s) => s.fsVersion[root] ?? 0)
   const touched = useMemo(() => touchedByTurn(items), [items])
   const scroller = useRef<HTMLDivElement>(null)
@@ -129,6 +202,7 @@ export function FilesPanel({ projectId, root, items, composerKey, request: openR
       .then((data) => {
         if (!cancelled) {
           setTree(data)
+          setTreeGen((gen) => gen + 1)
           setError(null)
         }
       })
@@ -165,7 +239,47 @@ export function FilesPanel({ projectId, root, items, composerKey, request: openR
       return next
     })
 
-  const root_ = useMemo(() => (tree ? buildTree(tree.files) : null), [tree])
+  const root_ = useMemo(() => (tree ? buildTree(tree.files, tree.ignored ?? []) : null), [tree])
+
+  // Open ignored folders are read from disk once per tree: node_modules is never listed up front.
+  const lazyWanted = useMemo(() => {
+    if (!root_) return []
+    const lazyPaths: string[] = []
+    const visit = (node: TreeNode) => {
+      for (const child of childrenOf(node, lazy)) {
+        if (!child.dir || !expanded.has(child.path)) continue
+        if (child.lazy && (lazy.get(child.path)?.asked ?? -1) < treeGen) lazyPaths.push(child.path)
+        visit(child)
+      }
+    }
+    visit(root_)
+    return lazyPaths
+  }, [root_, lazy, expanded, treeGen])
+  useEffect(() => {
+    if (lazyWanted.length === 0) return
+    const gen = treeGen
+    setLazy((current) => {
+      const next = new Map(current)
+      for (const path of lazyWanted) next.set(path, { nodes: current.get(path)?.nodes ?? null, gen: current.get(path)?.gen ?? -1, asked: gen })
+      return next
+    })
+    for (const path of lazyWanted) {
+      request<FsDirListing>({ type: 'fs.dir', root, path })
+        .then(({ entries, truncated }) => [
+          ...entries.map((entry) => lazyNode(path, entry)),
+          ...(truncated ? [noteNode(path, t('First {n} entries', { n: entries.length.toLocaleString() }))] : [])
+        ])
+        .catch((error: Error) => [noteNode(path, error.message)])
+        .then((nodes) =>
+          setLazy((current) => {
+            const entry = current.get(path)
+            // An answer to an older tree read never replaces a newer one.
+            if (entry && entry.gen > gen) return current
+            return new Map(current).set(path, { nodes, gen, asked: Math.max(entry?.asked ?? gen, gen) })
+          })
+        )
+    }
+  }, [lazyWanted, root, treeGen])
   const changedDirs = useMemo(() => {
     const set = new Set<string>()
     for (const path of Object.keys(tree?.status ?? {})) {
@@ -178,13 +292,14 @@ export function FilesPanel({ projectId, root, items, composerKey, request: openR
     if (!root_ || !tree) return []
     const query = filter.trim().toLowerCase()
     if (query) {
-      return tree.files
-        .filter((f) => f.toLowerCase().includes(query))
+      const ignoredFiles = (tree.ignored ?? []).filter((p) => !p.endsWith('/'))
+      return [...tree.files.map((path) => ({ path, ignored: false })), ...ignoredFiles.map((path) => ({ path, ignored: true }))]
+        .filter((f) => f.path.toLowerCase().includes(query))
         .slice(0, 400)
-        .map((path) => ({ node: { name: path, path, dir: false, children: [] }, depth: 0 }))
+        .map(({ path, ignored }) => ({ node: { name: path, path, dir: false, children: [], ...(ignored ? { ignored } : {}) }, depth: 0 }))
     }
-    return flatten(root_, expanded)
-  }, [root_, tree, filter, expanded])
+    return flatten(root_, expanded, lazy)
+  }, [root_, tree, filter, expanded, lazy])
 
   const virtualizer = useVirtualizer({ count: rows.length, getScrollElement: () => scroller.current, estimateSize: () => 24, overscan: 12 })
 
@@ -226,6 +341,19 @@ export function FilesPanel({ projectId, root, items, composerKey, request: openR
               const turn = touched.get(node.path)
               const selected = open?.path === node.path
               const isOpen = node.dir && expanded.has(node.path)
+              if (node.note) {
+                return (
+                  <div
+                    key={node.path}
+                    role="treeitem"
+                    aria-disabled
+                    style={{ position: 'absolute', top: 0, left: 0, right: 0, height: v.size, transform: `translateY(${v.start}px)`, paddingLeft: 26 + depth * 14 }}
+                    className="flex items-center pr-2 text-xs text-muted-foreground"
+                  >
+                    <span className="min-w-0 truncate">{node.note}</span>
+                  </div>
+                )
+              }
               return (
                 <button
                   key={node.path}
@@ -239,7 +367,7 @@ export function FilesPanel({ projectId, root, items, composerKey, request: openR
                     else setOpen({ path: node.path, line: null, nonce: Date.now() })
                   }}
                   onDoubleClick={() => !node.dir && useApp.getState().openFile(projectId, root, node.path)}
-                  title={status ? `${node.path} · ${t(STATUS_LABEL[status])}` : node.path}
+                  title={status ? `${node.path} · ${t(STATUS_LABEL[status])}` : node.ignored ? `${node.path} · ${tree.isGit ? t('Ignored by git') : t('Dependencies or build output')}` : node.path}
                   style={{ position: 'absolute', top: 0, left: 0, right: 0, height: v.size, transform: `translateY(${v.start}px)`, paddingLeft: 8 + depth * 14 }}
                   className={cn(
                     'flex items-center gap-1.5 pr-2 text-left text-sm outline-none hover:bg-accent/60 focus-visible:bg-accent',
@@ -249,12 +377,12 @@ export function FilesPanel({ projectId, root, items, composerKey, request: openR
                   {node.dir ? (
                     <>
                       {isOpen ? <ChevronDown className="size-3 shrink-0 text-faint" /> : <ChevronRight className="size-3 shrink-0 text-faint" />}
-                      {isOpen ? <FolderOpen className="size-3.5 shrink-0 text-muted-foreground" /> : <Folder className="size-3.5 shrink-0 text-muted-foreground" />}
+                      <TreeIcon icons={icons} name={node.name} dir open={isOpen} lightTheme={lightTheme} className={cn(node.ignored && 'opacity-50')} />
                     </>
                   ) : (
-                    <File className={cn('size-3.5 shrink-0 text-muted-foreground', !filter && 'ml-[18px]')} />
+                    <TreeIcon icons={icons} name={filter ? node.name.slice(node.name.lastIndexOf('/') + 1) : node.name} dir={false} open={false} lightTheme={lightTheme} className={cn(!filter && 'ml-[18px]', node.ignored && 'opacity-50')} />
                   )}
-                  <span className={cn('min-w-0 flex-1 truncate', status === 'D' && 'text-muted-foreground line-through', filter && 'font-mono text-xs')}>{node.name}</span>
+                  <span className={cn('min-w-0 flex-1 truncate', (status === 'D' || node.ignored) && 'text-muted-foreground', status === 'D' && 'line-through', filter && 'font-mono text-xs')}>{node.name}</span>
                   {node.dir && changedDirs.has(node.path) && <span aria-label={t('Contains changes')} className="size-1.5 shrink-0 rounded-full bg-muted-foreground" />}
                   {turn && (
                     <span title={t('Modified in turn {turn}', { turn })} className="shrink-0 rounded border border-border px-1 font-mono text-xs text-muted-foreground">

@@ -966,7 +966,23 @@ export interface FileTree {
   isGit: boolean
   /** Relative paths: tracked plus untracked, not ignored. */
   files: string[]
+  /**
+   * What the files panel shows dimmed: files git ignores and folders ignored as a whole (ending in "/", listed with
+   * `fs.dir` when opened). Without git, the heavy folders Ladder skips (node_modules, dist…).
+   */
+  ignored: string[]
   status: Record<string, GitStatusCode>
+  truncated: boolean
+}
+
+export interface FsDirEntry {
+  name: string
+  dir: boolean
+}
+
+export interface FsDirListing {
+  /** At most 5,000. */
+  entries: FsDirEntry[]
   truncated: boolean
 }
 
@@ -1586,6 +1602,8 @@ export type HostCommand =
   // Files, diff and history. `root` is the folder of a project or of a session (worktree).
   | { type: 'fs.tree'; root: string }
   | { type: 'fs.read'; root: string; path: string }
+  /** Entries of one folder of the root, folders first. Answers FsDirListing. */
+  | { type: 'fs.dir'; root: string; path: string }
   /** `baseMtime` null: writes anyway. Otherwise, if the file changed, it does not write and sends back the text on disk. */
   | { type: 'fs.write'; root: string; path: string; text: string; baseMtime: number | null }
   | { type: 'fs.watch'; root: string; on: boolean }

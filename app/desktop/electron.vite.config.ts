@@ -24,6 +24,10 @@ export default defineConfig({
   preload: { resolve: { alias: shared } },
   renderer: {
     resolve: { alias: { '@': resolve('src/renderer/src'), ...shared } },
-    plugins: [react(), tailwindcss()]
+    plugins: [react(), tailwindcss()],
+    build: {
+      // File icons stay separate files loaded on demand: inlined, 1,250 SVGs would weigh on the main bundle.
+      assetsInlineLimit: (file: string) => (file.includes('material-icon-theme') ? false : undefined)
+    }
   }
 })
