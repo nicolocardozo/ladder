@@ -44,9 +44,6 @@ const it: Record<string, string> = {
   // Sessions of a project that wait on each other or change the same files
   'Waiting for “{title}”': 'In attesa di “{title}”',
   'The agent is waiting for “{title}” to finish before going on. Open that session.': 'L’agente aspetta che “{title}” finisca prima di andare avanti. Apri quella sessione.',
-  'Same files as “{title}”': 'Stessi file di “{title}”',
-  'Same files as {titles}': 'Stessi file di {titles}',
-  'Both sessions changed:': 'Le due sessioni hanno cambiato:',
   '{files} and {n} more': '{files} e altri {n}',
   'The session “{title}” also changed {files}. Check how the two changes fit together.': 'Anche la sessione “{title}” ha cambiato {files}. Controlla che le due modifiche stiano insieme.',
   'Send a message to “{title}”': 'Invia un messaggio a “{title}”'

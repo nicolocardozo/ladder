@@ -97,6 +97,7 @@ const it: Record<string, string> = {
   'Go to terminal': 'Vai al terminale',
   'Mark {title} as read': 'Segna {title} come letta',
   'Mark as read': 'Segna come letta',
+  'Mark all as read': 'Segna tutte come lette',
   'The turn stopped because of an error.': 'Il turno si è fermato per un errore.',
 
   // Tab

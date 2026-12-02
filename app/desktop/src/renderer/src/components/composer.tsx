@@ -25,7 +25,7 @@ import { cn } from '@/lib/utils'
 import { altSendCombo, isAltSendKey, isSendKey, resolveBusy, sendKeyCombos, useSendKey, type BusyAction } from '@/lib/send-key'
 import { Kbd } from '@/components/ui/kbd'
 import { useApp } from '@/store/app-store'
-import { acceptAttachments, acceptImages, AttachmentStrip, IMAGE_ACCEPT, imagePlaceholder, MAX_IMAGES, toAttachment, type PendingImage } from '@/components/composer/attachments'
+import { acceptAttachments, acceptImages, ATTACH_ACCEPT, attachmentPlaceholder, AttachmentStrip, MAX_IMAGES, PDF_TYPE, toAttachment, type PendingImage } from '@/components/composer/attachments'
 import { caretCoordinates } from '@/components/composer/caret'
 import { findMention, mentionToken, rankFiles, refreshProjectFiles, useProjectFiles } from '@/components/composer/file-index'
 import { MentionPicker, optionId, type PickerOption } from '@/components/composer/mention-picker'
@@ -252,14 +252,14 @@ export function Composer(props: ComposerProps) {
 
   // Immagini allegate.
   const [images, setImages] = useState<PendingImage[]>([])
-  const imageCount = useRef(0)
-  imageCount.current = images.length
+  const attached = useRef<PendingImage[]>([])
+  attached.current = images
   const [notice, setNotice] = useState<string | null>(null)
   // Screenshots from the built-in browser: they end up here like pasted images, even if they arrive when the composer is unmounted.
   const queuedImages = useApp((s) => s.composerAttachments[draftKey])
   useEffect(() => {
     if (!queuedImages?.length) return
-    const { images: added, error } = acceptAttachments(useApp.getState().takeComposerAttachments(draftKey), imageCount.current)
+    const { images: added, error } = acceptAttachments(useApp.getState().takeComposerAttachments(draftKey), attached.current)
     if (added.length) setImages((current) => [...current, ...added].slice(0, MAX_IMAGES))
     setNotice(error)
   }, [queuedImages, draftKey])
@@ -500,7 +500,7 @@ export function Composer(props: ComposerProps) {
 
   const addImages = async (list: File[], pasted = false) => {
     if (disabled || list.length === 0) return
-    const { images: added, error } = await acceptImages(list, imageCount.current, pasted)
+    const { images: added, error } = await acceptImages(list, attached.current, pasted)
     if (added.length) setImages((current) => [...current, ...added].slice(0, MAX_IMAGES))
     setNotice(error)
   }
@@ -509,9 +509,10 @@ export function Composer(props: ComposerProps) {
     const data = event.clipboardData
     const pasted: File[] = []
     for (const item of data.items) {
-      if (item.kind !== 'file' || !item.type.startsWith('image/')) continue
+      if (item.kind !== 'file') continue
       const file = item.getAsFile()
-      if (file) pasted.push(file)
+      // A PDF copied from Finder can come without a type: the name decides, as for a drop.
+      if (file && (file.type.startsWith('image/') || file.type === PDF_TYPE || (!file.type && /\.pdf$/i.test(file.name)))) pasted.push(file)
     }
     if (pasted.length === 0) return
     // Spreadsheet cells arrive as text plus image: the text wins.
@@ -589,7 +590,7 @@ export function Composer(props: ComposerProps) {
       runCommand(parsed.entry, parsed.args)
       return
     }
-    const value = text.trim() || imagePlaceholder(images.length)
+    const value = text.trim() || attachmentPlaceholder(images.map((image) => image.mediaType))
     const attachments = images.map(toAttachment)
     updateText('')
     setImages([])
@@ -607,7 +608,7 @@ export function Composer(props: ComposerProps) {
     const el = textarea.current
     const at = el && document.activeElement === el ? el.selectionStart : text.length
     const before = text.slice(0, at)
-    const glue = before && !before.endsWith('\n') ? '\n' : ''
+    const glue = insertRequest.inline ? (before && !/\s$/.test(before) ? ' ' : '') : before && !before.endsWith('\n') ? '\n' : ''
     const value = before + glue + insertRequest.text + text.slice(at)
     pendingCaret.current = (before + glue + insertRequest.text).length
     updateText(value)
@@ -705,7 +706,7 @@ export function Composer(props: ComposerProps) {
         {dragging && (
           <div className="pointer-events-none absolute inset-1 z-10 flex items-center justify-center gap-2 rounded-xl border border-dashed border-primary/70 bg-composer/90 text-sm font-medium text-primary">
             <ImagePlus aria-hidden className="size-4" strokeWidth={1.8} />
-            {t('Drop to attach images')}
+            {t('Drop to attach images or PDFs')}
           </div>
         )}
         {images.length > 0 && <AttachmentStrip images={images} onRemove={(id) => setImages((current) => current.filter((i) => i.id !== id))} />}
@@ -752,13 +753,13 @@ export function Composer(props: ComposerProps) {
         />
         <div className="@container/bar px-2.5 pt-1 pb-2.5">
         <div className="flex h-7 items-center gap-1">
-          <IconButton icon={Plus} label={t('Attach images')} className="shrink-0" onClick={() => !disabled && fileInput.current?.click()} />
+          <IconButton icon={Plus} label={t('Attach images or PDFs')} className="shrink-0" onClick={() => !disabled && fileInput.current?.click()} />
           <IconButton icon={AtSign} label={t('Mention a file')} shortcut="@" className="shrink-0" onClick={startMention} />
           <UsageButton agent={agent} profileId={props.profileId} />
           <input
             ref={fileInput}
             type="file"
-            accept={IMAGE_ACCEPT}
+            accept={ATTACH_ACCEPT}
             multiple
             hidden
             tabIndex={-1}

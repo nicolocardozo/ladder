@@ -14,7 +14,7 @@ import {
 } from '@anthropic-ai/claude-agent-sdk'
 import { localeTag, t } from '@shared/i18n'
 import type { AgentStatus, Attachment, Effort, PermissionLevel, Question, RequestOption, RequestResponse, SlashCommand, ToolKind, UsageWindow } from '@shared/protocol'
-import { agentInstructions, BROWSER_MCP_NAME, LADDER_MCP_NAME, ladderDetail } from '../agents/common'
+import { agentInstructions, attachmentsAsFiles, BROWSER_MCP_NAME, isSavedAttachment, LADDER_MCP_NAME, ladderDetail } from '../agents/common'
 import type { SubagentUpdate } from '../subagents'
 import { readOnlyHooks } from './read-only'
 import { claudeAccountLabel, claudeEnv, claudeModels, claudeUsage, readClaudeDefaults } from './environment'
@@ -137,15 +137,37 @@ export interface StartOptions {
 /** After how long an implicit turn with no main-thread messages is considered never started. */
 const IMPLICIT_TURN_MS = 45_000
 
+// A PDF in the message stays in the history and goes back with every request (32 MB at most, base64 included):
+// only small ones travel that way. The others are saved to disk and Claude reads them with Read, a few pages at a time.
+const INLINE_PDF_BYTES = 5 * 1024 * 1024
+const INLINE_PDF_TOTAL_BYTES = 10 * 1024 * 1024
+
+function inlineForClaude(): (attachment: Attachment) => boolean {
+  let room = INLINE_PDF_TOTAL_BYTES
+  return (attachment) => {
+    if (attachment.mediaType.startsWith('image/')) return true
+    if (attachment.mediaType !== 'application/pdf') return false
+    const size = Math.floor((attachment.data.length * 3) / 4)
+    if (size > INLINE_PDF_BYTES || size > room) return false
+    room -= size
+    return true
+  }
+}
+
 /** Queue of user messages read by the SDK as a streaming prompt. */
 class InputQueue implements AsyncIterable<SDKUserMessage> {
   private items: SDKUserMessage[] = []
   private wake: (() => void) | null = null
   private closed = false
   push(text: string, attachments: Attachment[] = [], extra: Pick<SDKUserMessage, 'uuid' | 'priority'> = {}): void {
+    ;({ text, images: attachments } = attachmentsAsFiles(text, attachments, inlineForClaude()))
     const content = attachments.length
       ? [
-          ...attachments.map((a) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: a.mediaType as 'image/png', data: a.data } })),
+          ...attachments.map((a) =>
+            a.mediaType === 'application/pdf'
+              ? { type: 'document' as const, source: { type: 'base64' as const, media_type: 'application/pdf' as const, data: a.data }, title: a.name }
+              : { type: 'image' as const, source: { type: 'base64' as const, media_type: a.mediaType as 'image/png', data: a.data } }
+          ),
           { type: 'text' as const, text }
         ]
       : text
@@ -1065,6 +1087,8 @@ export class ClaudeSession {
     opts: { signal: AbortSignal; suggestions?: PermissionUpdate[]; blockedPath?: string; decisionReason?: string; toolUseID?: string }
   ): Promise<PermissionResult> {
     if (toolName === 'AskUserQuestion') return this.handleQuestion(input, opts.signal)
+    // A PDF attached by the user and saved by Ladder outside the project: reading it is what the user asked for.
+    if (toolName === 'Read' && isSavedAttachment(str(input.file_path))) return { behavior: 'allow', updatedInput: input }
     const described = describeTool(toolName, input, this.options.cwd)
     const options: RequestOption[] = [{ id: 'allow', label: t('Approve'), kind: 'allow' }]
     const suggestions = this.allowedSuggestions(opts.suggestions)

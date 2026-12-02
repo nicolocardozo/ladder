@@ -7,7 +7,7 @@ import { Readable, Writable } from 'node:stream'
 import * as acp from '@agentclientprotocol/sdk'
 import { t } from '@shared/i18n'
 import type { AcpAgentSpec, AgentLogin, Attachment, Effort, PermissionLevel, RequestOption } from '@shared/protocol'
-import { agentEnv, BROWSER_MCP_NAME, LADDER_MCP_NAME, ladderDetail, clip, displayCommand, firstLine, whichInShell, type AdapterEvents, type AgentSession, type SessionOptions, type UserRequest } from '../agents/common'
+import { agentEnv, attachmentsAsFiles, BROWSER_MCP_NAME, LADDER_MCP_NAME, ladderDetail, clip, displayCommand, firstLine, whichInShell, type AdapterEvents, type AgentSession, type SessionOptions, type UserRequest } from '../agents/common'
 
 /** API keys always removed: the agent's own login applies. */
 export const STRIP_ENV = ['OPENAI_API_KEY', 'CODEX_API_KEY', 'ANTHROPIC_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY']
@@ -415,7 +415,7 @@ export class AcpSession implements AgentSession {
         await this.ready
         const response: acp.PromptResponse = await this.connection!.agent.request(acp.methods.agent.session.prompt, {
           sessionId: this.sessionId!,
-          prompt: [...attachments.map((a) => ({ type: 'image' as const, data: a.data, mimeType: a.mediaType })), { type: 'text' as const, text }]
+          prompt: acpPrompt(text, attachments)
         })
         const reason = response.stopReason
         this.finishTurn(reason === 'cancelled' ? 'interrupted' : reason === 'refusal' ? 'error' : 'completed', reason === 'refusal' ? t('The agent refused the request.') : null)
@@ -648,4 +648,10 @@ function textPreview(oldText: string | null, newText: string): UserRequest['prev
 /** A command's arguments recomposed as you would type them in the shell. */
 function shellJoin(args: string[]): string {
   return args.map((a) => (/^[\w@%+=:,./-]+$/.test(a) ? a : `'${a.replace(/'/g, "'\\''")}'`)).join(' ')
+}
+
+/** ACP prompt: images as image blocks, a PDF saved to disk and named in the text (agents differ in what else they accept). */
+function acpPrompt(text: string, attachments: Attachment[]): acp.ContentBlock[] {
+  const input = attachmentsAsFiles(text, attachments)
+  return [...input.images.map((a) => ({ type: 'image' as const, data: a.data, mimeType: a.mediaType })), { type: 'text' as const, text: input.text }]
 }

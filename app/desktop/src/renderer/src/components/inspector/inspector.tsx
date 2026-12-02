@@ -71,7 +71,7 @@ export function Inspector({ projectId, root, isGit, session, composerKey }: Insp
 
   let body: ReactNode
   if (tab === 'changes') body = <ChangesPanel key={root} projectId={projectId} root={root} isGit={isGit} session={session} items={items} request={openRequest} />
-  else if (tab === 'files') body = <FilesPanel key={root} projectId={projectId} root={root} items={items} composerKey={composerKey} request={openRequest} />
+  else if (tab === 'files') body = <FilesPanel key={root} projectId={projectId} sessionId={session?.id ?? null} root={root} items={items} composerKey={composerKey} request={openRequest} />
   else if (tab === 'history') body = <HistoryPanel key={root} projectId={projectId} root={root} isGit={isGit} session={session} />
   else body = <BranchesPanel key={root} projectId={projectId} root={root} isGit={isGit} session={session} />
 

@@ -842,7 +842,7 @@ function Preview() {
     })
   }
 
-  const onAnchorChange = (a: ChatAnchor) => {
+  const onAnchorChange = (a: ChatAnchor | null) => {
     console.log('[chat] onAnchorChange', a)
     setAnchor(a)
   }

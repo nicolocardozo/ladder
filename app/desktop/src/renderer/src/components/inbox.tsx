@@ -97,14 +97,14 @@ export function InboxPanel() {
           </Section>
         )}
         {errors.length > 0 && (
-          <Section label={t('Errors')} count={errors.length}>
+          <Section label={t('Errors')} count={errors.length} onReadAll={() => markAllRead(errors)}>
             {errors.map((session) => (
               <SimpleEntry key={session.id} session={session} projectName={names.get(session.projectId) ?? ''} />
             ))}
           </Section>
         )}
         {unread.length > 0 && (
-          <Section label={t('Unread')} count={unread.length}>
+          <Section label={t('Unread')} count={unread.length} onReadAll={() => markAllRead(unread)}>
             {unread.slice(0, 30).map((session) => (
               <SimpleEntry key={session.id} session={session} projectName={names.get(session.projectId) ?? ''} />
             ))}
@@ -115,12 +115,26 @@ export function InboxPanel() {
   )
 }
 
-function Section({ label, count, children }: { label: string; count: number; children: ReactNode }) {
+/** Errors and replies often pile up together (a limit hit by many sessions at once): one click clears them all. */
+function markAllRead(sessions: SessionSummary[]): void {
+  const { markRead } = useApp.getState()
+  for (const session of sessions) markRead(session.id)
+}
+
+function Section({ label, count, onReadAll, children }: { label: string; count: number; onReadAll?: () => void; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-1 px-2 pt-2.5 pb-1.5" aria-label={label}>
-      <h3 className="px-1.5 text-xs font-semibold text-muted-foreground">
-        {label} · {count}
-      </h3>
+      <div className="flex min-h-6 items-center gap-2 px-1.5">
+        <h3 className="text-xs font-semibold text-muted-foreground">
+          {label} · {count}
+        </h3>
+        {onReadAll && count > 1 && (
+          <button type="button" onClick={onReadAll} className={cn(linkButton, 'ml-auto')}>
+            <Check aria-hidden className="size-3" />
+            {t('Mark all as read')}
+          </button>
+        )}
+      </div>
       {children}
     </section>
   )
@@ -222,11 +236,9 @@ function SimpleEntry({ session, projectName }: { session: SessionSummary; projec
         projectName={projectName}
         at={session.activityAt}
         trailing={
-          !error ? (
-            <button type="button" onClick={() => useApp.getState().markRead(session.id)} className={linkButton} aria-label={t('Mark {title} as read', { title: session.title })} title={t('Mark as read')}>
-              <Check aria-hidden className="size-3" />
-            </button>
-          ) : null
+          <button type="button" onClick={() => useApp.getState().markRead(session.id)} className={linkButton} aria-label={t('Mark {title} as read', { title: session.title })} title={t('Mark as read')}>
+            <Check aria-hidden className="size-3" />
+          </button>
         }
       />
       {error && (

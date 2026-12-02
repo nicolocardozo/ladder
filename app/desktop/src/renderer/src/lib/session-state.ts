@@ -79,7 +79,8 @@ export function projectAttention(sessions: SessionSummary[]): ProjectAttention {
   return {
     waiting: waiting.reduce((n, s) => n + Math.max(1, s.openRequests), 0),
     unread: states.filter(isUnreadState).length,
-    running: states.includes('running'),
+    // Sub-agents at work with the coordinator idle are still work in progress for the project.
+    running: states.includes('running') || states.includes('agents-running'),
     error: states.includes('error'),
     target: waiting[0] ?? errors[0] ?? unread[0] ?? null
   }

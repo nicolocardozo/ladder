@@ -1,16 +1,25 @@
-// Terminal panel at the bottom or right (⌃`): the project's terminals in tabs. They stay alive when you switch project
-// or close the panel; they close only with the ×.
-import { useEffect, useMemo, useRef } from 'react'
-import { ChevronDown, ChevronRight, PanelBottom, PanelRight, Play, Plus, RotateCcw, SquareTerminal, X } from 'lucide-react'
+// Terminal panel at the bottom or right (⌃`): the terminals of the session you are in (its setup, services, the agent's
+// commands, the shells opened from it) plus the project's own, in tabs. Those of the other sessions stay alive and are
+// one click away in the "N in other sessions" menu. They stay alive when you switch project or close the panel; they close only with the ×.
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useShallow } from 'zustand/react/shallow'
+import { ChevronDown, ChevronRight, Layers, PanelBottom, PanelRight, Play, Plus, RotateCcw, SquareTerminal, X } from 'lucide-react'
 import type { TerminalInfo } from '@shared/protocol'
 import { request, send } from '@/lib/host-client'
 import { disposeTerminal, focusNextTerminal } from '@/lib/terminal-registry'
 import { cn } from '@/lib/utils'
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { DEFAULT_TERMINAL_HEIGHT, DEFAULT_TERMINAL_WIDTH, useApp } from '@/store/app-store'
 import { TerminalView } from './terminal-view'
 import { t } from '@shared/i18n'
 
 const NO_TERMINALS: TerminalInfo[] = []
+/**
+ * Projects whose panel has already been shown since it was last opened. Outside the component: switching between a session,
+ * a file and a new chat mounts another panel, and that must not open a shell as if the panel had just appeared.
+ */
+const shownPanels = new Set<string>()
 
 /** Start actions and worktree services are processes launched by Ladder: same icon, port and restart. */
 const launched = (terminal: TerminalInfo) => terminal.kind === 'run' || terminal.kind === 'service'
@@ -23,6 +32,25 @@ export function usePanelTerminals(projectId: string | null): TerminalInfo[] {
     const list = Object.values(terminals).filter((t) => t.projectId === projectId && t.kind !== 'agent')
     return list.length ? list.sort((a, b) => a.createdAt - b.createdAt) : NO_TERMINALS
   }, [terminals, projectId])
+}
+
+/**
+ * Splits the project's terminals into those of this panel and those of the other sessions. Terminals with no session,
+ * or whose session is gone or archived, belong to the project and show everywhere.
+ */
+function useSessionTerminals(all: TerminalInfo[], sessionId: string | null): { here: TerminalInfo[]; elsewhere: { sessionId: string; title: string; terminals: TerminalInfo[] }[] } {
+  const owners = useApp(useShallow((s) => Object.fromEntries(all.filter((t) => t.sessionId).map((t) => [t.sessionId as string, s.sessions[t.sessionId as string] && !s.sessions[t.sessionId as string].archived ? s.sessions[t.sessionId as string].title : null]))))
+  return useMemo(() => {
+    const here: TerminalInfo[] = []
+    const groups = new Map<string, TerminalInfo[]>()
+    for (const terminal of all) {
+      const owner = terminal.sessionId && owners[terminal.sessionId] != null ? terminal.sessionId : null
+      if (owner === null || owner === sessionId) here.push(terminal)
+      else groups.set(owner, [...(groups.get(owner) ?? []), terminal])
+    }
+    const elsewhere = [...groups].map(([id, terminals]) => ({ sessionId: id, title: owners[id] ?? '', terminals }))
+    return { here, elsewhere }
+  }, [all, owners, sessionId])
 }
 
 export async function newShell(projectId: string, sessionId: string | null, cwd?: string): Promise<TerminalInfo> {
@@ -47,19 +75,49 @@ interface TerminalPanelProps {
 export function TerminalPanel({ projectId, sessionId, cwd, composerKey }: TerminalPanelProps) {
   const panel = useApp((s) => s.ui[projectId]?.terminal)
   const setPanel = useApp((s) => s.setTerminalPanel)
-  const terminals = usePanelTerminals(projectId)
+  const { here: terminals, elsewhere } = useSessionTerminals(usePanelTerminals(projectId), sessionId)
+  const elsewhereCount = elsewhere.reduce((n, group) => n + group.terminals.length, 0)
   const height = panel?.height ?? DEFAULT_TERMINAL_HEIGHT
   const width = panel?.width ?? DEFAULT_TERMINAL_WIDTH
   const right = panel?.side === 'right'
   const active = terminals.find((t) => t.id === panel?.active) ?? terminals[terminals.length - 1] ?? null
-  const creating = useRef(false)
+  const [opening, setOpening] = useState(false)
+  const tabsRef = useRef<HTMLDivElement>(null)
 
-  // Panel opened with no terminals: one is opened in the session's folder.
+  // With many terminals the strip scrolls: the active tab is kept in view.
   useEffect(() => {
-    if (terminals.length > 0 || creating.current) return
-    creating.current = true
-    void newShell(projectId, sessionId, cwd).finally(() => (creating.current = false))
-  }, [terminals.length, projectId, sessionId, cwd])
+    if (!active) return
+    tabsRef.current?.querySelector<HTMLElement>(`[data-terminal-id="${CSS.escape(active.id)}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [active?.id])
+
+  /** Closing every terminal hides the panel instead of opening a new one. */
+  const closeMany = (ids: string[]) => {
+    if (ids.length === 0) return
+    if (ids.length >= terminals.length) setPanel(projectId, { open: false, active: null })
+    for (const id of ids) closeTerminal(id)
+  }
+
+  // Panel opened with no terminals here: one is opened in the session's folder. Only when the panel appears (or the project
+  // changes), not when you move to another session with the panel open: that would leave a shell in every session you visit.
+  const [checkedFor, setCheckedFor] = useState<string | null>(null)
+  const openShell = () => {
+    if (opening) return
+    setOpening(true)
+    void newShell(projectId, sessionId, cwd).finally(() => setOpening(false))
+  }
+  useEffect(() => {
+    setCheckedFor(projectId)
+    if (shownPanels.has(projectId)) return
+    shownPanels.add(projectId)
+    if (terminals.length === 0) openShell()
+  }, [projectId])
+  // Closed by hand (not just another view): the next time it appears it opens a shell again if there is none.
+  useEffect(
+    () => () => {
+      if (!useApp.getState().ui[projectId]?.terminal?.open) shownPanels.delete(projectId)
+    },
+    [projectId]
+  )
 
   const startResize = (event: React.PointerEvent) => {
     event.preventDefault()
@@ -90,61 +148,115 @@ export function TerminalPanel({ projectId, sessionId, cwd, composerKey }: Termin
         onPointerDown={startResize}
         className={cn('absolute z-10', right ? 'top-0 bottom-0 -left-1 w-2 cursor-col-resize' : 'right-0 -top-1 left-0 h-2 cursor-row-resize')}
       />
-      <div className={cn('flex shrink-0 items-center gap-0.5 border-b border-border px-2 [&_button]:no-drag', right ? 'drag h-11' : 'h-8')} role="tablist" aria-label={t('Project terminals')}>
-        {terminals.map((terminal) => {
-          const selected = terminal.id === active?.id
-          return (
-            <div
-              key={terminal.id}
-              className={cn(
-                'group flex h-6 max-w-[220px] min-w-0 items-center gap-1 rounded-md pr-0.5 pl-2 text-xs',
-                selected ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground'
-              )}
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={selected}
-                onClick={() => {
-                  focusNextTerminal()
-                  setPanel(projectId, { active: terminal.id })
-                }}
-                title={`${terminal.command ?? terminal.title} · ${terminal.cwd}${terminal.port ? ` · LADDER_PORT ${terminal.port}` : ''}`}
-                className="flex min-w-0 items-center gap-1.5 outline-none focus-visible:underline"
-              >
-                {launched(terminal) ? <Play className="size-3 shrink-0" /> : <SquareTerminal className="size-3 shrink-0" />}
-                <span className="truncate">{terminal.title}</span>
-                {launched(terminal) && terminal.port && <span className="shrink-0 font-mono text-xs text-faint">:{terminal.port}</span>}
-                {terminal.state !== 'running' && (
-                  <span className={cn('shrink-0 text-xs', terminal.exitCode ? 'text-destructive' : 'text-faint')}>
-                    {terminal.state === 'stopped' ? t('stopped') : terminal.exitCode ? t('exited {code}', { code: terminal.exitCode }) : t('done')}
-                  </span>
-                )}
-              </button>
-              <button
-                type="button"
-                aria-label={t('Close {title}', { title: terminal.title })}
-                onClick={() => {
-                  // Closing the last terminal hides the panel instead of opening another.
-                  if (terminals.length === 1) setPanel(projectId, { open: false, active: null })
-                  closeTerminal(terminal.id)
-                }}
-                className="grid size-5 shrink-0 place-items-center rounded opacity-60 outline-none hover:bg-background/60 hover:opacity-100 focus-visible:opacity-100"
-              >
-                <X className="size-3" />
-              </button>
-            </div>
-          )
-        })}
+      <div className={cn('flex shrink-0 items-center gap-0.5 border-b border-border px-2 [&_button]:no-drag', right ? 'drag h-11' : 'h-8')}>
+        <div ref={tabsRef} role="tablist" aria-label={t('Project terminals')} className="no-scrollbar flex min-w-0 items-center gap-0.5 overflow-x-auto">
+          {terminals.map((terminal, index) => {
+            const selected = terminal.id === active?.id
+            const others = terminals.filter((other) => other.id !== terminal.id).map((other) => other.id)
+            const toRight = terminals.slice(index + 1).map((other) => other.id)
+            return (
+              <ContextMenu key={terminal.id}>
+                <ContextMenuTrigger
+                  data-terminal-id={terminal.id}
+                  className={cn(
+                    // A minimum width: with many terminals the strip scrolls instead of squeezing tabs into each other.
+                    'group flex h-6 max-w-[220px] min-w-[96px] shrink items-center gap-1 rounded-md pr-0.5 pl-2 text-xs select-none',
+                    selected ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground data-[popup-open]:bg-accent/60'
+                  )}
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    onClick={() => {
+                      focusNextTerminal()
+                      setPanel(projectId, { active: terminal.id })
+                    }}
+                    title={`${terminal.command ?? terminal.title} · ${terminal.cwd}${terminal.port ? ` · LADDER_PORT ${terminal.port}` : ''}`}
+                    className="flex min-w-0 flex-1 items-center gap-1.5 outline-none focus-visible:underline"
+                  >
+                    {launched(terminal) ? <Play className="size-3 shrink-0" /> : <SquareTerminal className="size-3 shrink-0" />}
+                    <span className="truncate">{terminal.title}</span>
+                    {launched(terminal) && terminal.port && <span className="shrink-0 font-mono text-xs text-faint">:{terminal.port}</span>}
+                    {terminal.state !== 'running' && (
+                      <span className={cn('shrink-0 text-xs', terminal.exitCode ? 'text-destructive' : 'text-faint')}>
+                        {terminal.state === 'stopped' ? t('stopped') : terminal.exitCode ? t('exited {code}', { code: terminal.exitCode }) : t('done')}
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={t('Close {title}', { title: terminal.title })}
+                    onClick={() => closeMany([terminal.id])}
+                    className="grid size-5 shrink-0 place-items-center rounded opacity-60 outline-none hover:bg-background/60 hover:opacity-100 focus-visible:opacity-100"
+                  >
+                    <X className="size-3" />
+                  </button>
+                </ContextMenuTrigger>
+                <ContextMenuContent>
+                  <ContextMenuItem onClick={() => closeMany([terminal.id])}>{t('Close')}</ContextMenuItem>
+                  <ContextMenuItem disabled={others.length === 0} onClick={() => closeMany(others)}>
+                    {t('Close others')}
+                  </ContextMenuItem>
+                  <ContextMenuItem disabled={toRight.length === 0} onClick={() => closeMany(toRight)}>
+                    {t('Close to the right')}
+                  </ContextMenuItem>
+                  <ContextMenuSeparator />
+                  <ContextMenuItem variant="destructive" onClick={() => closeMany(terminals.map((other) => other.id))}>
+                    {t('Close all')}
+                  </ContextMenuItem>
+                </ContextMenuContent>
+              </ContextMenu>
+            )
+          })}
+        </div>
         <button
           type="button"
           aria-label={t('New terminal')}
           title={t('New terminal')}
           onClick={() => void newShell(projectId, sessionId, cwd)}
-          className="grid size-6 place-items-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+          className="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
         >
           <Plus className="size-3.5" />
         </button>
+        {elsewhereCount > 0 && (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              title={t('Terminals of the other sessions')}
+              className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 data-[popup-open]:bg-accent"
+            >
+              <Layers aria-hidden className="size-3" />
+              {t('{n} in other sessions', { n: elsewhereCount })}
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-auto max-w-80 min-w-56">
+              {elsewhere.map((group) => (
+                <DropdownMenuGroup key={group.sessionId}>
+                  <DropdownMenuLabel className="truncate">{group.title}</DropdownMenuLabel>
+                  {group.terminals.map((terminal) => (
+                    <DropdownMenuItem
+                      key={terminal.id}
+                      // Opens the session it belongs to, with this terminal in front.
+                      onClick={() => {
+                        setPanel(projectId, { active: terminal.id })
+                        useApp.getState().select({ kind: 'session', projectId, sessionId: group.sessionId })
+                      }}
+                      className="gap-2 text-sm"
+                    >
+                      {launched(terminal) ? <Play className="size-3 shrink-0" /> : <SquareTerminal className="size-3 shrink-0" />}
+                      <span className="min-w-0 truncate">{terminal.title}</span>
+                      {terminal.port && <span className="shrink-0 font-mono text-xs text-faint">:{terminal.port}</span>}
+                      {terminal.state !== 'running' && (
+                        <span className={cn('ml-auto shrink-0 pl-2 text-xs', terminal.exitCode ? 'text-destructive' : 'text-faint')}>
+                          {terminal.state === 'stopped' ? t('stopped') : terminal.exitCode ? t('exited {code}', { code: terminal.exitCode }) : t('done')}
+                        </span>
+                      )}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuGroup>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
         <div className="ml-auto flex shrink-0 items-center gap-1 whitespace-nowrap pl-1">
           {active && active.state !== 'running' && launched(active) && (
             <button
@@ -180,7 +292,19 @@ export function TerminalPanel({ projectId, sessionId, cwd, composerKey }: Termin
       {active ? (
         <TerminalView key={active.id} id={active.id} composerKey={composerKey} className="flex-1 px-2 pt-1" />
       ) : (
-        <div className="grid flex-1 place-items-center text-sm text-muted-foreground">{t('Opening a terminal…')}</div>
+        <div className="grid flex-1 place-items-center text-sm text-muted-foreground">
+          {opening || checkedFor !== projectId ? (
+            t('Opening a terminal…')
+          ) : (
+            <div className="flex flex-col items-center gap-2">
+              <p>{sessionId ? t('No terminals in this session.') : t('No terminals in this project.')}</p>
+              <button type="button" onClick={openShell} className="inline-flex h-7 items-center gap-1.5 rounded-md border border-input px-2 text-xs text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50">
+                <Plus className="size-3.5" />
+                {t('New terminal')}
+              </button>
+            </div>
+          )}
+        </div>
       )}
     </section>
   )

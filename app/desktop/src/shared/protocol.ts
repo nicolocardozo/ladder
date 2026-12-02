@@ -395,11 +395,6 @@ export interface SessionSummary {
   backgroundCommands?: number
   /** The agent is inside a ladder_wait on another session of the project: shown instead of a plain "working". */
   waitingOn?: { sessionId: string; title: string } | null
-  /**
-   * Other active sessions of the project (worked in the last day, not archived) that changed some of the same files, with
-   * those paths relative to each session's folder. Absent = none.
-   */
-  overlaps?: { sessionId: string; title: string; files: string[] }[]
 }
 
 /** A sub-agent started by the session (Claude Code Task, Codex spawnAgent). */
@@ -1051,6 +1046,28 @@ export interface FilePatch {
   newText: string | null
   binary: boolean
   tooLarge: boolean
+}
+
+export type UsageAgent = 'claude-code' | 'codex'
+export type UsageRange = '24h' | '7d' | '30d' | '90d'
+
+/** Usage of the agents over a range, from their own logs (sessions outside Ladder included), priced at API rates. */
+export interface UsageReport {
+  range: UsageRange
+  from: number
+  to: number
+  /** Width of a chart bar: an hour for 24h, a day otherwise. */
+  bucketMs: number
+  series: { at: number; costUsd: Record<UsageAgent, number>; tokens: Record<UsageAgent, number> }[]
+  agents: { agent: UsageAgent; costUsd: number; tokens: number; unpricedTokens: number }[]
+  /** `projectId` null: folders outside Ladder's projects. */
+  projects: { projectId: string | null; name: string; costUsd: number; tokens: number }[]
+  /** `costUsd` null: a model without a known price. */
+  models: { agent: UsageAgent; model: string; costUsd: number | null; tokens: number }[]
+  totalCostUsd: number
+  totalTokens: number
+  /** Tokens of models without a known price: counted, not priced. */
+  unpricedTokens: number
 }
 
 export interface HistoryEntry {
@@ -1953,6 +1970,8 @@ export type HostCommand =
   | { type: 'worktrees.remove'; paths: string[] }
   /** Processes listening on a local port from a project's folder or one of its worktrees. Answers LocalServer[]. */
   | { type: 'servers.list' }
+  /** Tokens and API-rate cost of Claude Code and Codex over the range, read from their logs on the Mac. Answers UsageReport. */
+  | { type: 'usage.report'; range: UsageRange }
   /** Stops a process from the last `servers.list` (SIGTERM, then SIGKILL). Unknown pid: error. */
   | { type: 'servers.stop'; pid: number }
   // ── end of push and merge ──

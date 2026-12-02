@@ -4,7 +4,7 @@ import { isElectron, onHostConnect, request, send } from '@/lib/host-client'
 import { applyProjectGroupOp, normalizeProjectGroups, type ProjectGroupOp } from '@/lib/project-groups'
 import type { AgentBrowserState, AgentId, AgentStatus, Effort, AppPrefs, Attachment, BranchMap, BrowserState, ShortcutsState, ChatItem, ConnectionId, ConnectionStatus, OtherAgentConnection, Profile, ReviewState, SlashCommand, DiffScope, GitStatus, HostCommand, HostEvent, InspectorTab, IssueItem, Project, ProjectGroupsState, ProjectUiState, SessionPreset, SessionSummary, TerminalInfo, RemoteStatus, LocalServer } from '@shared/protocol'
 import { isConcluded, needsYou, CONCLUDED_AFTER_MS } from '@/lib/session-state'
-import { routeTerminalCleared, routeTerminalData } from '@/lib/terminal-registry'
+import { disposeTerminal, routeTerminalCleared, routeTerminalData } from '@/lib/terminal-registry'
 import { disposeBuffer } from '@/components/editor/buffers'
 import { fileTabId, parseFileTab } from '@shared/file-tabs'
 import { clipTitle, isBrowserTabId, newBrowserTabId, storableUrl } from '@/lib/browser-tabs'
@@ -125,7 +125,8 @@ interface AppState {
   /** Last request to open the inspector: a file in the viewer or a diff scope. */
   inspectorRequest: InspectorRequest | null
   /** Text to insert in the composer with the given key (Add to chat, @terminal). */
-  composerInsert: { key: string; text: string; nonce: number } | null
+  /** `inline`: goes after a space instead of on its own line (a file mention rather than a quoted block). */
+  composerInsert: { key: string; text: string; nonce: number; inline?: boolean } | null
   /** Replaces the draft of an already mounted composer (session profile, ⌘⇧N); whoever asks updates the store and the host. */
   composerReplace: { key: string; text: string; nonce: number } | null
   replaceComposerDraft: (key: string, text: string) => void
@@ -299,7 +300,7 @@ interface AppState {
   /** Opens or closes the inspector; with a `tab` different from the open one it switches tab. */
   toggleInspector: (projectId: string, tab?: InspectorTab) => void
   setTerminalPanel: (projectId: string, patch: Partial<NonNullable<ProjectUiState['terminal']>>) => void
-  insertIntoComposer: (key: string, text: string) => void
+  insertIntoComposer: (key: string, text: string, inline?: boolean) => void
   /** Queues an image for the composer with the given key. */
   queueComposerAttachment: (key: string, attachment: Attachment) => void
   /** The composer took the queued images. */
@@ -643,8 +644,10 @@ function selectionPatch(state: AppState, selection: Selection): Partial<AppState
   lastSession.set(selection.projectId, selection.sessionId)
   const session = state.sessions[selection.sessionId]
   const firstUnread = { ...state.firstUnread }
-  // The "New" divider is computed on open and stays fixed while the session is open.
-  if (session && !(selection.sessionId in firstUnread)) firstUnread[selection.sessionId] = session.unread ? session.lastReadSeq + 1 : null
+  // The "New" divider is computed each time the session is opened again and stays fixed while it is on screen
+  // (selected or one of the split columns): it also tells the chat whether to open on the first unread message.
+  const onScreen = (state.selection?.kind === 'session' && state.selection.sessionId === selection.sessionId) || Boolean(state.ui[selection.projectId]?.split?.sessions.includes(selection.sessionId))
+  if (session && !(onScreen && selection.sessionId in firstUnread)) firstUnread[selection.sessionId] = session.unread ? session.lastReadSeq + 1 : null
   // The open session becomes a tab of its project; beyond 8 tabs the least recent is closed.
   const ui = state.ui[selection.projectId] ?? emptyUi()
   let tabs = ui.tabs.includes(selection.sessionId) ? ui.tabs : [...ui.tabs, selection.sessionId]
@@ -1091,6 +1094,8 @@ export const useApp = create<AppState>((set, get) => ({
         case 'servers.update':
           return { localServers: event.servers }
         case 'terminal.removed': {
+          // Closed by the host (a setup that worked, an archived session): its xterm goes too.
+          disposeTerminal(event.id)
           const terminals = { ...state.terminals }
           delete terminals[event.id]
           return { terminals }
@@ -1818,7 +1823,7 @@ export const useApp = create<AppState>((set, get) => ({
     }),
 
   replaceComposerDraft: (key, text) => set({ composerReplace: { key, text, nonce: ++nonce } }),
-  insertIntoComposer: (key, text) => set({ composerInsert: { key, text, nonce: ++nonce } }),
+  insertIntoComposer: (key, text, inline) => set({ composerInsert: { key, text, nonce: ++nonce, ...(inline ? { inline } : {}) } }),
   queueComposerAttachment: (key, attachment) => set((state) => ({ composerAttachments: { ...state.composerAttachments, [key]: [...(state.composerAttachments[key] ?? []), attachment] } })),
   takeComposerAttachments: (key) => {
     const taken = get().composerAttachments[key] ?? []

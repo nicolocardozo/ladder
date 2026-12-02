@@ -5,7 +5,7 @@ import { realpathSync } from 'node:fs'
 import { relative } from 'node:path'
 import { t } from '@shared/i18n'
 import type { Attachment, Effort, PermissionLevel, Question, RequestOption, RequestResponse, SlashCommand } from '@shared/protocol'
-import { agentInstructions, BROWSER_MCP_NAME, LADDER_MCP_NAME, ladderDetail, clip, displayCommand, firstLine, type AdapterEvents, type AgentSession, type SessionOptions, type UserRequest } from '../agents/common'
+import { agentInstructions, attachmentsAsFiles, BROWSER_MCP_NAME, LADDER_MCP_NAME, ladderDetail, clip, displayCommand, firstLine, type AdapterEvents, type AgentSession, type SessionOptions, type UserRequest } from '../agents/common'
 import { accountEmail, accountLabel, codexEnv, describeLimits, codexModels, describeUsage, parseModels, type CodexModel } from './environment'
 import { CodexRpc, type ServerReply, type ServerRequest } from './rpc'
 
@@ -221,12 +221,7 @@ export class CodexSession implements AgentSession {
   }
 
   send(text: string, attachments: Attachment[] = []): void {
-    this.begin(() =>
-      this.startTurn([
-        ...attachments.map((a) => ({ type: 'image', url: `data:${a.mediaType};base64,${a.data}` })),
-        { type: 'text', text, text_elements: [] }
-      ])
-    )
+    this.begin(() => this.startTurn(codexInput(text, attachments)))
   }
 
   /** Inserts a message into the running turn (turn/steer). False if it can't: the host queues it. */
@@ -238,7 +233,7 @@ export class CodexSession implements AgentSession {
         {
           threadId: this.threadId,
           expectedTurnId: this.turnId,
-          input: [...attachments.map((a) => ({ type: 'image', url: `data:${a.mediaType};base64,${a.data}` })), { type: 'text', text, text_elements: [] }]
+          input: codexInput(text, attachments)
         },
         10000
       )
@@ -916,4 +911,10 @@ function diffPreview(diff: string): UserRequest['preview'] {
     .filter((l) => (l.startsWith('+') || l.startsWith('-')) && !l.startsWith('+++') && !l.startsWith('---'))
   if (lines.length === 0) return null
   return { text: lines.slice(0, 400).join('\n'), lines: lines.length, truncated: lines.length > 400 }
+}
+
+/** Codex input: images as data URLs, a PDF saved to disk and named in the text (the app-server has no input for it). */
+function codexInput(text: string, attachments: Attachment[]): unknown[] {
+  const input = attachmentsAsFiles(text, attachments)
+  return [...input.images.map((a) => ({ type: 'image', url: `data:${a.mediaType};base64,${a.data}` })), { type: 'text', text: input.text, text_elements: [] }]
 }

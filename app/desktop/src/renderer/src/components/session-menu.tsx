@@ -1,5 +1,5 @@
 // Menu for sessions and projects: the same actions for the right click (sidebar and tabs) and for the row's "…" button.
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { Archive, ArrowDown, CircleStop, ArrowRightLeft, ArrowUp, Bookmark, Check, CheckCheck, CircleDot, Columns2, ExternalLink, FolderInput, FolderMinus, FolderPlus, FolderSearch, ListPlus, MessagesSquare, Pencil, RotateCw, Sparkles, SquarePen, Trash2 } from 'lucide-react'
 import type { Project, SessionSummary } from '@shared/protocol'
 import { plural, t } from '@shared/i18n'
@@ -24,7 +24,7 @@ const parts = {
 } as const
 
 const contentClass = 'w-auto min-w-52'
-const itemClass = 'gap-2 py-[5px] text-sm [&_svg]:size-[15px] [&_svg]:text-muted-foreground'
+export const itemClass = 'gap-2 py-[5px] text-sm [&_svg]:size-[15px] [&_svg]:text-muted-foreground'
 
 
 function revealInFinder(path: string): void {
@@ -59,10 +59,12 @@ interface SessionMenuProps {
   variant: Variant
   session: SessionSummary
   project: Project | null
+  /** Items above the session's actions, followed by a separator (the tab bar puts the close actions here). */
+  leading?: ReactNode
 }
 
 /** Actions on a session. Rename moves focus to the field in the row, so the menu does not return it to the button. */
-export function SessionMenuContent({ variant, session, project }: SessionMenuProps) {
+export function SessionMenuContent({ variant, session, project, leading }: SessionMenuProps) {
   const { Content, Item, Separator, Sub, SubTrigger, SubContent } = parts[variant]
   const groups = useApp((s) => s.ui[session.projectId]?.groups) ?? []
   const currentGroup = useApp((s) => s.ui[session.projectId]?.groupOf?.[session.id] ?? null)
@@ -90,6 +92,12 @@ export function SessionMenuContent({ variant, session, project }: SessionMenuPro
       align={variant === 'dropdown' ? 'end' : 'start'}
       finalFocus={() => useApp.getState().renaming !== sessionId && !useApp.getState().renamingGroup && useApp.getState().presetEditor === null}
     >
+      {leading && (
+        <>
+          {leading}
+          <Separator />
+        </>
+      )}
       <Item className={itemClass} onClick={() => startRename(sessionId)}>
         <Pencil />
         {t('Rename')}

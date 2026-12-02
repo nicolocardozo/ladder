@@ -608,6 +608,8 @@ export function NewChat({ projectId }: { projectId: string | null }) {
       return
     }
     setPending(true)
+    // The view you sent from: a later visit to the new chat is another selection, even if it looks the same.
+    const sentFrom = useApp.getState().selection
     try {
       const session = await request<SessionSummary>({
         type: 'session.create',
@@ -633,13 +635,17 @@ export function NewChat({ projectId }: { projectId: string | null }) {
       send({ type: 'draft.set', key: `new:${project.id}`, text: '' })
       useApp.getState().setDraft(`new:${project.id}`, '')
       useApp.getState().setNewSource(null)
-      if (launch.mode === 'chat') {
-        const current = useApp.getState().ui[project.id] ?? { tabs: [], activeTab: null, scroll: {} }
-        const state = { ...current, lastAgent: chatAgent }
+      // Creating can take a while (a worktree, its setup): if you moved elsewhere meanwhile you stay there, and the new
+      // session waits in a tab instead of taking over the view.
+      const stillHere = useApp.getState().selection === sentFrom
+      const current = useApp.getState().ui[project.id] ?? { tabs: [], activeTab: null, scroll: {} }
+      const tabs = stillHere || current.tabs.includes(session.id) ? current.tabs : [...current.tabs, session.id]
+      if (launch.mode === 'chat' || tabs !== current.tabs) {
+        const state = { ...current, tabs, ...(launch.mode === 'chat' ? { lastAgent: chatAgent } : {}) }
         useApp.getState().setUi(project.id, state)
         send({ type: 'ui.set', projectId: project.id, state })
       }
-      select({ kind: 'session', projectId: project.id, sessionId: session.id })
+      if (stillHere) select({ kind: 'session', projectId: project.id, sessionId: session.id })
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -1134,10 +1140,12 @@ function SessionBody({ sessionId, column }: { sessionId: string; column?: { acti
 
   const initialAnchor = useMemo(() => ui?.scroll[sessionId] ?? null, [sessionId]) // only on open
   const onAnchorChange = useCallback(
-    (anchor: { itemId: string; offset: number }) => {
+    (anchor: { itemId: string; offset: number } | null) => {
       if (!project) return
       const current = useApp.getState().ui[project.id] ?? { tabs: [], activeTab: null, scroll: {} }
-      const next = { ...current, activeTab: active ? sessionId : current.activeTab, scroll: { ...current.scroll, [sessionId]: anchor } }
+      // At the bottom nothing is saved: a session with no position opens at the bottom.
+      const { [sessionId]: _previous, ...others } = current.scroll
+      const next = { ...current, activeTab: active ? sessionId : current.activeTab, scroll: anchor ? { ...others, [sessionId]: anchor } : others }
       setUi(project.id, next)
       if (uiTimer.current) window.clearTimeout(uiTimer.current)
       uiTimer.current = window.setTimeout(() => send({ type: 'ui.set', projectId: project.id, state: useApp.getState().ui[project.id] ?? next }), 400)
@@ -1219,6 +1227,7 @@ function SessionBody({ sessionId, column }: { sessionId: string; column?: { acti
               compact={compact}
               active={active}
               waitingAgents={agentsRunning(session)}
+              backgroundCommands={session.run === 'idle' ? (session.backgroundCommands ?? 0) : 0}
               onContinue={(itemId) => request({ type: 'session.continue', sessionId, itemId })}
               onPrefill={(text) => useApp.getState().insertIntoComposer(sessionId, text)}
             />

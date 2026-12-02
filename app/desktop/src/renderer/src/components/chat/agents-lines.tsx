@@ -1,6 +1,6 @@
 // System rows for background sub-agents: "waiting for N agents" below the last turn
 // and the end of agents with the coordinator stopped (row with "Continue").
-import { Bot, CornerDownRight } from 'lucide-react'
+import { Bot, CornerDownRight, SquareTerminal } from 'lucide-react'
 import { memo, useEffect, useState } from 'react'
 import { plural, t } from '@shared/i18n'
 import { Button } from '@/components/ui/button'
@@ -8,12 +8,19 @@ import { Spinner } from './bits'
 import { useChatActions } from './chat-context'
 import type { AgentsFinishedItem } from './turns'
 
-/** The coordinator is stopped but N background agents are working: the session is waiting for them, not you. */
-export function WaitingAgentsLine({ count }: { count: number }) {
+/**
+ * The coordinator is stopped but work it started goes on: background agents (it waits for them, not for you) and
+ * commands it left running. A command can also be a server that never ends, so it is described as running, not awaited.
+ */
+export function WaitingAgentsLine({ count, commands = 0 }: { count: number; commands?: number }) {
+  const parts = [
+    count > 0 ? plural(count, 'Waiting for 1 background agent', 'Waiting for {n} background agents') : null,
+    commands > 0 ? plural(commands, '1 command running in the background', '{n} commands running in the background') : null
+  ].filter(Boolean)
   return (
     <div role="status" className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
-      <Spinner label={t('Running')} />
-      <span className="min-w-0 truncate">{plural(count, 'Waiting for 1 background agent', 'Waiting for {n} background agents')}</span>
+      {count > 0 ? <Spinner label={t('Running')} /> : <SquareTerminal aria-hidden className="size-3.5 shrink-0 text-running" strokeWidth={1.9} />}
+      <span className="min-w-0 truncate">{parts.join(' · ')}</span>
     </div>
   )
 }

@@ -2,7 +2,7 @@
 // Files touched by the session carry the turn that last modified them.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { ChevronDown, ChevronRight, ExternalLink, File, Folder, FolderOpen, MessageSquarePlus, Search, X, Pencil } from 'lucide-react'
+import { AtSign, ChevronDown, ChevronRight, Copy, ExternalLink, File, Folder, FolderOpen, FolderSearch, MessageSquarePlus, PanelTop, Search, SquareTerminal, X, Pencil } from 'lucide-react'
 import { themeById } from '@shared/themes.generated'
 import { useSettings } from '@/hooks/use-theme'
 import type { ChatItem, FileContent, FileTree, FsDirEntry, FsDirListing, GitStatusCode } from '@shared/protocol'
@@ -15,6 +15,10 @@ import { PanelNote, ToolbarButton } from './changes-panel'
 import { CodeText, useFileTokens } from './code-lines'
 import { EDITOR_NAME, openInEditor, useEditorOf } from './open-file'
 import { BinaryNote, MediaView, PreviewToggle } from '@/components/media-preview'
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
+import { itemClass } from '@/components/session-menu'
+import { mentionToken } from '@/components/composer/file-index'
+import { newShell } from '@/components/terminal/terminal-panel'
 
 interface TreeNode {
   name: string
@@ -149,13 +153,15 @@ function touchedByTurn(items: ChatItem[]): Map<string, number> {
 
 interface FilesPanelProps {
   projectId: string
+  /** Session whose folder this is: a terminal opened from the tree belongs to it. */
+  sessionId: string | null
   root: string
   items: ChatItem[]
   composerKey: string | null
   request: InspectorRequest | null
 }
 
-export function FilesPanel({ projectId, root, items, composerKey, request: openRequest }: FilesPanelProps) {
+export function FilesPanel({ projectId, sessionId, root, items, composerKey, request: openRequest }: FilesPanelProps) {
   const [tree, setTree] = useState<FileTree | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [filter, setFilter] = useState('')
@@ -179,6 +185,8 @@ export function FilesPanel({ projectId, root, items, composerKey, request: openR
   const version = useApp((s) => s.fsVersion[root] ?? 0)
   const touched = useMemo(() => touchedByTurn(items), [items])
   const scroller = useRef<HTMLDivElement>(null)
+  // Row the context menu acts on: null is the folder itself (a click on the empty part of the tree).
+  const [menuFor, setMenuFor] = useState<{ path: string; dir: boolean } | null>(null)
   const filterInput = useRef<HTMLInputElement>(null)
 
   // "Search in project" (shortcut or palette): focus goes to the filter, with the text already typed selected.
@@ -328,7 +336,14 @@ export function FilesPanel({ projectId, root, items, composerKey, request: openR
         />
         {tree?.truncated && <span className="text-xs text-faint">{t('first 20,000')}</span>}
       </div>
-      <div ref={scroller} className={cn('min-h-0 overflow-y-auto', open ? 'h-[38%] shrink-0 border-b border-border' : 'flex-1')} role="tree" aria-label={t('Folder files')}>
+      <ContextMenu>
+      <ContextMenuTrigger
+        render={<div ref={scroller} />}
+        onContextMenuCapture={() => setMenuFor(null)}
+        className={cn('min-h-0 overflow-y-auto select-auto', open ? 'h-[38%] shrink-0 border-b border-border' : 'flex-1')}
+        role="tree"
+        aria-label={t('Folder files')}
+      >
         {!tree ? (
           <p className="px-3 py-2 text-xs text-muted-foreground">{t('Reading folder…')}</p>
         ) : rows.length === 0 ? (
@@ -367,6 +382,7 @@ export function FilesPanel({ projectId, root, items, composerKey, request: openR
                     else setOpen({ path: node.path, line: null, nonce: Date.now() })
                   }}
                   onDoubleClick={() => !node.dir && useApp.getState().openFile(projectId, root, node.path)}
+                  onContextMenu={() => setMenuFor({ path: node.path, dir: node.dir })}
                   title={status ? `${node.path} · ${t(STATUS_LABEL[status])}` : node.ignored ? `${node.path} · ${tree.isGit ? t('Ignored by git') : t('Dependencies or build output')}` : node.path}
                   style={{ position: 'absolute', top: 0, left: 0, right: 0, height: v.size, transform: `translateY(${v.start}px)`, paddingLeft: 8 + depth * 14 }}
                   className={cn(
@@ -399,7 +415,9 @@ export function FilesPanel({ projectId, root, items, composerKey, request: openR
             })}
           </div>
         )}
-      </div>
+      </ContextMenuTrigger>
+      <FileMenuContent projectId={projectId} sessionId={sessionId} root={root} target={menuFor} composerKey={composerKey} onOpen={(path) => setOpen({ path, line: null, nonce: Date.now() })} />
+      </ContextMenu>
       {open && (
         <FileViewer
           key={`${root}|${open.path}`}
@@ -414,6 +432,72 @@ export function FilesPanel({ projectId, root, items, composerKey, request: openR
         />
       )}
     </div>
+  )
+}
+
+interface FileMenuProps {
+  projectId: string
+  sessionId: string | null
+  root: string
+  target: { path: string; dir: boolean } | null
+  composerKey: string | null
+  onOpen: (path: string) => void
+}
+
+/** Right click on the tree: a file or folder, or the folder itself when the click is on the empty part. */
+function FileMenuContent({ projectId, sessionId, root, target, composerKey, onOpen }: FileMenuProps) {
+  const editorName = EDITOR_NAME[useEditorOf(projectId)]
+  const path = target?.path ?? ''
+  const dir = target?.dir ?? true
+  const absolute = path ? `${root}/${path}` : root
+  const copy = (text: string) => void navigator.clipboard.writeText(text).catch(() => {})
+  return (
+    <ContextMenuContent>
+      {!dir && (
+        <>
+          <ContextMenuItem className={itemClass} onClick={() => onOpen(path)}>
+            <File />
+            {t('Open')}
+          </ContextMenuItem>
+          <ContextMenuItem className={itemClass} onClick={() => useApp.getState().openFile(projectId, root, path)}>
+            <PanelTop />
+            {t('Open in a tab')}
+          </ContextMenuItem>
+        </>
+      )}
+      <ContextMenuItem className={itemClass} onClick={() => openInEditor(projectId, absolute)}>
+        <ExternalLink />
+        {t('Open in {editor}', { editor: editorName })}
+      </ContextMenuItem>
+      {dir && (
+        <ContextMenuItem className={itemClass} onClick={() => void newShell(projectId, sessionId, absolute).catch(() => {})}>
+          <SquareTerminal />
+          {t('Open terminal here')}
+        </ContextMenuItem>
+      )}
+      <ContextMenuSeparator />
+      {path && composerKey && (
+        <ContextMenuItem className={itemClass} onClick={() => useApp.getState().insertIntoComposer(composerKey, `${mentionToken(dir ? `${path}/` : path)} `, true)}>
+          <AtSign />
+          {t('Mention in chat')}
+        </ContextMenuItem>
+      )}
+      <ContextMenuItem className={itemClass} onClick={() => copy(absolute)}>
+        <Copy />
+        {t('Copy path')}
+      </ContextMenuItem>
+      {path && (
+        <ContextMenuItem className={itemClass} onClick={() => copy(path)}>
+          <Copy />
+          {t('Copy relative path')}
+        </ContextMenuItem>
+      )}
+      <ContextMenuSeparator />
+      <ContextMenuItem className={itemClass} onClick={() => (path ? void request({ type: 'fs.reveal', root, path }).catch(() => {}) : void window.ladder?.reveal(root))}>
+        <FolderSearch />
+        {t('Show in Finder')}
+      </ContextMenuItem>
+    </ContextMenuContent>
   )
 }
 

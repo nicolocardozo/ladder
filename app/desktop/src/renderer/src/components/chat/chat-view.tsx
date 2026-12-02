@@ -29,13 +29,10 @@ export interface ChatViewProps {
   activity: string | null
   /** The "New" divider goes before the first element with seq >= this. */
   firstUnreadSeq: number | null
-  /** null: parte dal fondo. */
+  /** null: starts from the bottom. */
   initialAnchor: ChatAnchor | null
-  /**
-   * Debounced by 300 ms with a final send on unmount. If you were at the bottom the anchor is the element at the top
-   * of the view: on reopening you find the same spot and, if nothing else arrived in the meantime, the bottom.
-   */
-  onAnchorChange: (anchor: ChatAnchor) => void
+  /** Debounced by 300 ms with a final send on unmount. null: the view is at the bottom, and reopens there. */
+  onAnchorChange: (anchor: ChatAnchor | null) => void
   onRespond: (requestId: string, response: RequestResponse) => void
   onOpenFile: (path: string, line?: number, external?: boolean) => void
   onOpenDiff?: (turnId: string, path?: string) => void
@@ -46,6 +43,8 @@ export interface ChatViewProps {
   compact?: boolean
   /** Background sub-agents still working with the coordinator idle: "Waiting for N background agents" appears below the last turn. */
   waitingAgents?: number
+  /** Commands the agent left running after its turn. */
+  backgroundCommands?: number
   /** "Continue" on the finished sub-agents row: sends session.continue. Rejects with the host's error message. */
   onContinue?: (itemId: string) => Promise<unknown>
   /** Puts text in the composer without sending it. */
@@ -61,6 +60,8 @@ const WAITING_ROW = 22
 const AT_END_PX = 8
 const JUMP_PX = 240
 const ANCHOR_DEBOUNCE_MS = 300
+/** Opening on unread messages: the "New" divider stays visible above the first one. */
+const UNREAD_MARGIN_PX = 40
 
 /** Internal state (open sections, measurements, anchor) restarts from zero on every session change. */
 export function ChatView(props: ChatViewProps) {
@@ -85,6 +86,17 @@ function turnIndexOfItem(turns: Turn[], items: ChatItem[], itemId: string) {
   return turns.findIndex((t) => t.id === turnKey(item))
 }
 
+/**
+ * Where a session opens: at the bottom when there is a request waiting for an answer or you had left it at the bottom;
+ * on the first unread message when new ones arrived while you were reading further up; otherwise where you were.
+ */
+function startAnchor(turns: Turn[], items: ChatItem[], saved: ChatAnchor | null, firstUnreadSeq: number | null): ChatAnchor | null {
+  if (!saved || turns.some((turn) => turn.open.length > 0)) return null
+  const unread = firstUnreadSeq === null ? undefined : items.find((item) => item.seq >= firstUnreadSeq)
+  if (unread) return { itemId: unread.id, offset: -UNREAD_MARGIN_PX }
+  return saved
+}
+
 function ChatViewInner({
   sessionId,
   items,
@@ -100,6 +112,7 @@ function ChatViewInner({
   onFocusDone,
   compact = false,
   waitingAgents = 0,
+  backgroundCommands = 0,
   onContinue,
   onPrefill,
   active = true
@@ -119,6 +132,10 @@ function ChatViewInner({
   })
   const itemsRef = useRef(items)
   itemsRef.current = items
+  // Decided once, with the first turns: the conversation can arrive after the view mounts.
+  const startRef = useRef<{ anchor: ChatAnchor | null } | null>(null)
+  if (!startRef.current && turns.length > 0) startRef.current = { anchor: startAnchor(turns, items, initialAnchor, firstUnreadSeq) }
+  const start = startRef.current?.anchor ?? null
 
   // Open sections don't depend on `compact`: the archive stays the same when the column changes width.
   const [toggles] = useState(createToggleStore)
@@ -187,8 +204,8 @@ function ChatViewInner({
     [idsKey, column]
   )
 
-  // The "waiting" row appears with agents working and disappears by itself when they finish or a turn starts (run no longer idle).
-  const showWaiting = waitingAgents > 0 && run === 'idle' && turns.length > 0
+  // The "waiting" row appears with agents or commands still working and disappears by itself when they finish or a turn starts (run no longer idle).
+  const showWaiting = (waitingAgents > 0 || backgroundCommands > 0) && run === 'idle' && turns.length > 0
   const virtualizer = useVirtualizer<HTMLDivElement, HTMLDivElement>({
     count: turns.length,
     getScrollElement: () => scrollRef.current,
@@ -202,7 +219,7 @@ function ChatViewInner({
     scrollEndThreshold: AT_END_PX,
     initialOffset: () => {
       const list = turnsRef.current
-      const index = initialAnchor ? turnIndexOfItem(list, items, initialAnchor.itemId) : -1
+      const index = start ? turnIndexOfItem(list, items, start.itemId) : -1
       const until = index >= 0 ? index : list.length
       let offset = PADDING_START
       for (let i = 0; i < until; i++) offset += estimateTurnHeight(list[i], columnRef.current)
@@ -210,7 +227,7 @@ function ChatViewInner({
     }
   })
 
-  const atEndRef = useRef(initialAnchor === null)
+  const atEndRef = useRef(start === null)
   const userMovedRef = useRef(false)
   const [showJump, setShowJump] = useState(false)
 
@@ -219,9 +236,9 @@ function ChatViewInner({
   const anchorTimerRef = useRef<number | undefined>(undefined)
   const computeAnchor = useCallback(() => {
     anchorTimerRef.current = undefined
-    const anchor = readAnchor(scrollRef.current)
-    if (!anchor) return
-    const key = `${anchor.itemId}:${anchor.offset}`
+    const anchor = atEndRef.current ? null : readAnchor(scrollRef.current)
+    if (!anchor && !atEndRef.current) return
+    const key = anchor ? `${anchor.itemId}:${anchor.offset}` : 'end'
     if (key === lastAnchorRef.current) return
     lastAnchorRef.current = key
     callbacks.current.onAnchorChange(anchor)
@@ -327,7 +344,7 @@ function ChatViewInner({
     // It starts at measured width: estimates and initial position use the real column.
     if (positionedRef.current || turns.length === 0 || !measured) return
     positionedRef.current = true
-    const anchor = initialAnchor
+    const anchor = start
     const index = anchor ? turnIndexOfItem(turns, items, anchor.itemId) : -1
     if (!anchor || index < 0) {
       atEndRef.current = true
@@ -521,7 +538,7 @@ function ChatViewInner({
               <div className="chat-col absolute inset-x-0" style={{ bottom: PADDING_END }} data-compact={compact ? '' : undefined}>
                 <div className="chat-text">
                   <div className="chat-reset">
-                    <WaitingAgentsLine count={waitingAgents} />
+                    <WaitingAgentsLine count={waitingAgents} commands={backgroundCommands} />
                   </div>
                 </div>
               </div>

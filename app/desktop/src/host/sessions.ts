@@ -75,6 +75,8 @@ import { decideWait } from './session-wait'
 import { markOf } from '../cli/follow-mark.ts'
 import type { CliInstall } from './cli-install'
 import { LocalServers } from './local-servers'
+import { UsageScanner } from './usage-report'
+import { dataDir as ladderDataDir } from './downloads'
 import type { TaskSessionSpec } from './plan-runner'
 import type { PlanState, PlanTask } from '@shared/plan'
 import { agentCatalog, resolveAgentSpec, UNKNOWN_LOGIN } from './acp/catalog'
@@ -364,6 +366,7 @@ export class Host {
   private readonly fsSubs = new Map<object, Map<string, number>>()
   private readonly ports: Ports
   private readonly localServers: LocalServers
+  private readonly usage: UsageScanner
   /** Service start in progress, per session: archive() waits for it. */
   private readonly servicesStarting = new Map<string, Promise<void>>()
   /** Sessions being archived: services must no longer start. */
@@ -535,6 +538,17 @@ export class Host {
           roots: [project.path, join(worktreesRoot(this.prefs.worktreesDir), project.name), ...[...this.rows.values()].filter((r) => r.project_id === project.id && !r.archived).map((r) => this.cwdOf(r))].filter(Boolean)
         })),
       emit: (servers) => this.broadcast({ type: 'servers.update', servers })
+    })
+    this.usage = new UsageScanner({
+      cacheFile: join(ladderDataDir(), 'usage-cache.json'),
+      // The CLIs' own folders (the default accounts) and those of the accounts added in Ladder.
+      sources: () => [
+        { agent: 'claude-code' as const, dir: join(homedir(), '.claude') },
+        { agent: 'codex' as const, dir: join(homedir(), '.codex') },
+        ...this.profiles.customOf('claude-code').flatMap((p) => (p.configDir ? [{ agent: 'claude-code' as const, dir: p.configDir }] : [])),
+        ...this.profiles.customOf('codex').flatMap((p) => (p.configDir ? [{ agent: 'codex' as const, dir: p.configDir }] : []))
+      ],
+      projectOf: (cwd) => this.projectOfFolder(cwd)
     })
     this.plans = new Plans({
       db,
@@ -1572,7 +1586,7 @@ export class Host {
       case 'terminal.create': {
         const project = this.mustProject(command.projectId)
         const row = command.sessionId ? this.rows.get(command.sessionId) : undefined
-        const cwd = this.knownRoot(command.cwd ?? (row ? this.cwdOf(row) : project.path))
+        const { root, cwd } = this.knownFolder(command.cwd ?? (row ? this.cwdOf(row) : project.path))
         return this.terminals.spawn({
           projectId: project.id,
           sessionId: command.sessionId ?? null,
@@ -1580,7 +1594,8 @@ export class Host {
           title: basename(process.env.SHELL || 'zsh'),
           cwd,
           command: null,
-          port: this.ports.allocate(cwd)
+          // The port block belongs to the project or worktree folder, not to each subfolder a shell opens in.
+          port: this.ports.allocate(root)
         })
       }
       case 'terminal.run': {
@@ -1803,6 +1818,8 @@ export class Host {
         return this.removeWorktrees(command.paths)
       case 'servers.list':
         return this.localServers.list()
+      case 'usage.report':
+        return this.usage.report(command.range)
       case 'servers.stop':
         await this.localServers.kill(command.pid).catch(() => {
           throw new Error(t('That server is no longer running.'))
@@ -2035,6 +2052,22 @@ export class Host {
     this.ports.release(path)
   }
 
+  /** Project of a working folder: its own, a worktree of it or a session's folder, archived ones included (the deepest wins). */
+  private projectOfFolder(cwd: string): { id: string; name: string } | null {
+    let best: { id: string; name: string; length: number } | null = null
+    const consider = (root: string, project: Project | undefined) => {
+      if (!root || !project || !(cwd === root || cwd.startsWith(root.endsWith('/') ? root : `${root}/`))) return
+      if (!best || root.length > best.length) best = { id: project.id, name: project.name, length: root.length }
+    }
+    for (const project of this.projects.values()) {
+      consider(project.path, project)
+      consider(join(worktreesRoot(this.prefs.worktreesDir), project.name), project)
+    }
+    for (const row of this.rows.values()) consider(this.cwdOf(row), this.projects.get(row.project_id))
+    const found = best as { id: string; name: string } | null
+    return found ? { id: found.id, name: found.name } : null
+  }
+
   /** Working folder of the session: the worktree if there is one, otherwise the project. */
   private cwdOf(row: SessionRow): string {
     return row.cwd ?? this.projects.get(row.project_id)?.path ?? ''
@@ -2055,6 +2088,16 @@ export class Host {
     for (const project of this.projects.values()) if (project.path === normalized) return normalized
     for (const row of this.rows.values()) if (this.cwdOf(row) === normalized) return normalized
     throw new Error(t('Folder unknown to Ladder.'))
+  }
+
+  /** A known root or an existing folder inside one ("Open terminal here" in the files panel), with the root it belongs to. */
+  private knownFolder(path: string): { root: string; cwd: string } {
+    const cwd = path.replace(/\/+$/, '')
+    const roots = [...[...this.projects.values()].map((p) => p.path), ...[...this.rows.values()].map((row) => this.cwdOf(row))].filter(Boolean)
+    if (roots.includes(cwd)) return { root: cwd, cwd }
+    const root = cwd.split('/').includes('..') ? undefined : roots.filter((r) => cwd.startsWith(`${r}/`)).sort((a, b) => b.length - a.length)[0]
+    if (!root || !existsSync(cwd) || !statSync(cwd).isDirectory()) throw new Error(t('Folder unknown to Ladder.'))
+    return { root, cwd }
   }
 
   /** Change in the folder: the UI re-reads tree and diff, and the header's git state updates at once. */
@@ -2617,7 +2660,11 @@ export class Host {
       command: setup,
       port: this.ports.allocate(cwd)
     })
-    return this.terminals.onceExit(terminal.id)
+    // A setup that worked has nothing left to show: its tab goes. A failed one stays, the notice in the chat points to it.
+    return this.terminals.onceExit(terminal.id).then((code) => {
+      if (code === 0) void this.terminals.close(terminal.id)
+      return code
+    })
   }
 
   /**
@@ -5953,21 +6000,14 @@ export class Host {
     }
   }
 
-  /** waitingOn and overlaps for the summary: omitted when empty, so ordinary sessions carry nothing more. */
-  private peerFields(sessionId: string): Pick<SessionSummary, 'waitingOn' | 'overlaps' | 'backgroundCommands'> {
-    const out: Pick<SessionSummary, 'waitingOn' | 'overlaps' | 'backgroundCommands'> = {}
+  /** waitingOn and background commands for the summary: omitted when empty, so ordinary sessions carry nothing more. */
+  private peerFields(sessionId: string): Pick<SessionSummary, 'waitingOn' | 'backgroundCommands'> {
+    const out: Pick<SessionSummary, 'waitingOn' | 'backgroundCommands'> = {}
     const commands = this.backgroundCommands.get(sessionId)
     if (commands) out.backgroundCommands = commands
     const target = this.waitingOnPeer.get(sessionId)?.at(-1)
     const targetRow = target ? this.rows.get(target) : undefined
     if (target && targetRow) out.waitingOn = { sessionId: target, title: targetRow.title }
-    const shared = this.overlaps.get(sessionId)
-    if (shared?.size) {
-      out.overlaps = [...shared.entries()].flatMap(([id, files]) => {
-        const other = this.rows.get(id)
-        return other ? [{ sessionId: id, title: other.title, files: files.slice(0, 50) }] : []
-      })
-    }
     return out
   }
 
@@ -6025,11 +6065,7 @@ export class Host {
       }
     }
     const projectIds = new Set([...this.rows.values()].filter((r) => r.project_id === projectId).map((r) => r.id))
-    const changed = new Set<string>()
     for (const id of projectIds) {
-      const before = JSON.stringify([...(this.overlaps.get(id)?.entries() ?? [])])
-      const after = JSON.stringify([...(next.get(id)?.entries() ?? [])])
-      if (before !== after) changed.add(id)
       if (next.has(id)) this.overlaps.set(id, next.get(id)!)
       else this.overlaps.delete(id)
     }
@@ -6051,7 +6087,6 @@ export class Host {
       }
     }
     if (noticed) this.flush()
-    for (const id of changed) this.emitSummary(id)
   }
 
   private noticeOverlap(sessionId: string, otherId: string, files: string[]): void {

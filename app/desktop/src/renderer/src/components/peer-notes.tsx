@@ -1,6 +1,6 @@
-// Notes in the session header: commands the agent left in the background, the session another one is waiting for
-// (ladder_wait) and the active sessions that changed the same files. The session notes open the other session.
-import { Files, Hourglass, SquareTerminal } from 'lucide-react'
+// Notes in the session header: commands the agent left in the background and the session another one is waiting for
+// (ladder_wait), which opens that session.
+import { Hourglass, SquareTerminal } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { SessionSummary } from '@shared/protocol'
 import { plural, t } from '@shared/i18n'
@@ -35,12 +35,12 @@ const waitingOf = (session: Pick<SessionSummary, 'waitingOn' | 'run'>) => (sessi
 /** Commands the agent left running after its turn: only worth a note while the session looks idle. */
 const backgroundOf = (session: Pick<SessionSummary, 'backgroundCommands' | 'run'>) => (session.run === 'idle' ? (session.backgroundCommands ?? 0) : 0)
 
-export function hasPeerNotes(session: Pick<SessionSummary, 'waitingOn' | 'overlaps' | 'run' | 'backgroundCommands'>): boolean {
-  return Boolean(waitingOf(session) || session.overlaps?.length || backgroundOf(session))
+export function hasPeerNotes(session: Pick<SessionSummary, 'waitingOn' | 'run' | 'backgroundCommands'>): boolean {
+  return Boolean(waitingOf(session) || backgroundOf(session))
 }
 
-/** "Waiting for …" and "Same files as …", separated like the other header notes. */
-export function PeerNotes({ session, lead }: { session: Pick<SessionSummary, 'waitingOn' | 'overlaps' | 'run' | 'backgroundCommands'>; lead: boolean }) {
+/** Background commands and "Waiting for …", separated like the other header notes. */
+export function PeerNotes({ session, lead }: { session: Pick<SessionSummary, 'waitingOn' | 'run' | 'backgroundCommands'>; lead: boolean }) {
   const notes: ReactNode[] = []
   const commands = backgroundOf(session)
   if (commands) {
@@ -61,19 +61,6 @@ export function PeerNotes({ session, lead }: { session: Pick<SessionSummary, 'wa
         label={t('Waiting for “{title}”', { title })}
         title={t('The agent is waiting for “{title}” to finish before going on. Open that session.', { title })}
         icon={<Hourglass aria-hidden className="size-3 shrink-0 text-running" strokeWidth={1.9} />}
-      />
-    )
-  }
-  for (const overlap of session.overlaps ?? []) {
-    const files = overlap.files.slice(0, 8).join('\n')
-    const more = overlap.files.length > 8 ? `\n${t('and {n} more', { n: overlap.files.length - 8 })}` : ''
-    notes.push(
-      <PeerLink
-        key={`overlap:${overlap.sessionId}`}
-        sessionId={overlap.sessionId}
-        label={t('Same files as “{title}”', { title: overlap.title })}
-        title={`${t('Both sessions changed:')}\n${files}${more}`}
-        icon={<Files aria-hidden className="size-3 shrink-0 text-attention" strokeWidth={1.9} />}
       />
     )
   }

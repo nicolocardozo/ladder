@@ -1,4 +1,4 @@
-import { ArrowRightLeft, Check, ChevronLeft, ChevronRight, Ellipsis, Files, Folder, FolderInput, FolderMinus, FolderOpen, FolderPlus, GitFork, GitPullRequest, Globe, Inbox, ListPlus, PanelLeft, Plus, RefreshCw, Search, Settings, Sparkles, SquarePen, SquareTerminal, TriangleAlert, X, type LucideIcon } from 'lucide-react'
+import { ArrowRightLeft, Check, ChevronLeft, ChevronRight, Ellipsis, Folder, FolderInput, FolderMinus, FolderOpen, FolderPlus, GitFork, GitPullRequest, Globe, Inbox, ListPlus, PanelLeft, Plus, RefreshCw, Search, Settings, Sparkles, SquarePen, SquareTerminal, TriangleAlert, X, type LucideIcon } from 'lucide-react'
 import { useShortcutsRevision } from '@/lib/use-shortcuts'
 import { shortcutLabel } from '@shared/shortcuts'
 import { forwardRef, useEffect, useMemo, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from 'react'
@@ -33,7 +33,7 @@ import { NO_SECTION, startProjectDrag, startSectionDrag, useProjectDrag } from '
 import { layoutProjects, type ProjectLayout } from '@/lib/project-groups'
 import { NO_GROUP, pickClick, startGroupDrag, startSessionDrag, useGroupDrag, useSessionDrag, usePick } from '@/lib/session-drag'
 import { orderInGroup } from '@/lib/group-order'
-import { isUnreadState, needsYou, noteTone, prNote, projectAttention, sessionNote, sessionState, sidebarSessions } from '@/lib/session-state'
+import { agentsRunning, isUnreadState, needsYou, noteTone, prNote, projectAttention, sessionNote, sessionState, sidebarSessions } from '@/lib/session-state'
 import { SidebarResizer } from '@/components/sidebar-resizer'
 import { cn } from '@/lib/utils'
 import { installUpdate, useUpdate } from '@/lib/updates'
@@ -339,7 +339,8 @@ export function AppSidebar() {
       </ScrollArea>
 
       <UpdateReady />
-      <footer className="flex items-center gap-1 border-t border-sidebar-border p-2">
+      {/* Under the update row the footer joins it: one block with the row's border on top, not a second line touching the row. */}
+      <footer className="flex items-center gap-1 border-t border-sidebar-border p-2 [[data-update-ready]+&]:border-t-0">
         <AccountButton />
         <IconButton icon={Settings} label={t('Settings')} shortcut={shortcutLabel('app.openSettings')} onClick={() => useSettings.getState().setSettingsOpen(true)} />
       </footer>
@@ -1013,7 +1014,6 @@ function SessionMeta({ session, hasGlyph }: { session: SessionSummary; hasGlyph:
   const browsing = useApp((s) => Boolean(s.agentBrowser[session.id]?.action))
   const origin = useApp((s) => (session.handoffFrom ? s.sessions[session.handoffFrom.sessionId]?.title : null))
   const handoffLabel = origin ? t('Handed off from “{title}”', { title: origin }) : t('Handed off from another session')
-  const overlapLabel = session.overlaps?.length ? t('Same files as {titles}', { titles: session.overlaps.map((o) => `“${o.title}”`).join(', ') }) : null
   const doing =
     (session.waitingOn && session.run === 'running' ? t('Waiting for “{title}”', { title: session.waitingOn.title }) : null) ??
     (session.run === 'running' || session.run === 'starting' || session.run === 'waiting' ? (session.request?.command ?? session.activity) : null) ??
@@ -1057,7 +1057,6 @@ function SessionMeta({ session, hasGlyph }: { session: SessionSummary; hasGlyph:
       )}
       {browsing && <Globe role="img" aria-label={t('The agent is using the browser')} className="size-3 shrink-0 text-running" strokeWidth={2} />}
       {session.handoffFrom && <ArrowRightLeft role="img" aria-label={handoffLabel} className="size-3 shrink-0 text-faint" strokeWidth={1.9}><title>{handoffLabel}</title></ArrowRightLeft>}
-      {overlapLabel && <Files role="img" aria-label={overlapLabel} className="size-3 shrink-0 text-attention" strokeWidth={1.9}><title>{overlapLabel}</title></Files>}
       {session.worktree && <GitFork aria-label={`Worktree ${session.worktree.branch}`} className="size-3 shrink-0 text-faint" />}
       {session.pr && <GitPullRequest aria-label={`PR #${session.pr.number}`} className="size-3 shrink-0 text-faint" />}
       {session.titleGenerating && <Sparkles aria-label={t('Generating title…')} className="size-3 shrink-0 animate-pulse text-faint motion-reduce:animate-none" />}
@@ -1217,10 +1216,10 @@ function AwayRow({ projectId, summary }: { projectId: string; summary: AwaySumma
 /** Update downloaded: a row above the footer that restarts Ladder. If you don't use it, it installs on the next quit. */
 function UpdateReady() {
   const update = useUpdate()
-  const working = useApp((s) => Object.values(s.sessions).some((session) => session.run === 'running' || session.run === 'starting' || session.run === 'waiting'))
+  const working = useApp((s) => Object.values(s.sessions).some((session) => session.run === 'running' || session.run === 'starting' || session.run === 'waiting' || agentsRunning(session) > 0))
   if (update?.status !== 'ready') return null
   return (
-    <div className="border-t border-sidebar-border px-2 pt-2">
+    <div data-update-ready className="border-t border-sidebar-border px-2 pt-2">
       <Tooltip>
         <TooltipTrigger
           render={

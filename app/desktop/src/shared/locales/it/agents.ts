@@ -75,6 +75,8 @@ const it: Record<string, string> = {
   'Waiting for {n} agents': 'In attesa di {n} agenti',
   'Waiting for 1 background agent': 'In attesa di 1 agente in background',
   'Waiting for {n} background agents': 'In attesa di {n} agenti in background',
+  '1 command running in the background': '1 comando in esecuzione in background',
+  '{n} commands running in the background': '{n} comandi in esecuzione in background',
   'Background agents finished': 'Agenti in background finiti',
   '1 background agent finished': '1 agente in background ha finito',
   '{n} background agents finished': '{n} agenti in background hanno finito',

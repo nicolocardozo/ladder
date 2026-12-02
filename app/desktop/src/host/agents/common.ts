@@ -1,14 +1,79 @@
 // Parts shared by the agent adapters: session interface, filtered environment, login shell PATH.
 import { execFile } from 'node:child_process'
-import { readFileSync, statSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { basename, join, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
 import { cleanEnv } from '@shared/env'
 import { t } from '@shared/i18n'
 import type { Attachment, Effort, PermissionLevel } from '@shared/protocol'
+import { dataDir } from '../downloads'
 import { fence, newMarker } from '../text-safety'
 export type { AdapterEvents, ToolUpdate, TurnResult, UserRequest } from '../claude/adapter'
 
 const run = promisify(execFile)
+
+const isImage = (a: Attachment) => a.mediaType.startsWith('image/')
+
+/** Folder of the attachments saved for the agents to read from disk. */
+export const attachmentsRoot = () => join(dataDir(), 'attachments')
+
+/** The path is a file Ladder saved in the attachments folder (symlinks resolved): the agent may read it without asking. */
+export function isSavedAttachment(path: string | null | undefined): boolean {
+  if (!path) return false
+  try {
+    const root = realpathSync(attachmentsRoot())
+    return realpathSync(resolve(path)).startsWith(root + sep)
+  } catch {
+    return false
+  }
+}
+
+/**
+ * The attachments the agent can't take in the message (`inline` false) are saved in Ladder's data folder and named
+ * in the text, so the agent reads them from disk with its own tools. By default only images stay in the message
+ * (Codex, ACP); Claude also keeps the small PDFs.
+ */
+export function attachmentsAsFiles(text: string, attachments: Attachment[], inline: (attachment: Attachment) => boolean = isImage): { text: string; images: Attachment[] } {
+  const images = attachments.filter((a) => inline(a))
+  const files = attachments.filter((a) => !images.includes(a))
+  if (files.length === 0) return { text, images }
+  const root = attachmentsRoot()
+  pruneAttachments(root)
+  const dir = join(root, randomUUID())
+  mkdirSync(dir, { recursive: true })
+  const used = new Set<string>()
+  const paths = files.map((file, index) => {
+    // The name comes from the window: only its last segment, never a path, and on one line (the prompt lists one per line).
+    let name = basename(file.name).replace(/[\x00-\x1f\x7f]/g, ' ').replace(/^\.+/, '').trim() || `attachment-${index + 1}.pdf`
+    // Two files with the same name (from different folders) must not overwrite each other.
+    if (used.has(name)) name = `${index + 1}-${name}`
+    used.add(name)
+    const path = join(dir, name)
+    writeFileSync(path, Buffer.from(file.data, 'base64'))
+    return path
+  })
+  const list = paths.map((path) => `- ${path}`).join('\n')
+  return { text: `${text}\n\n${files.length === 1 ? 'Attached file, read it from disk:' : 'Attached files, read them from disk:'}\n${list}`, images }
+}
+
+/** Saved attachments are kept long enough for the agent to come back to them in later turns, then removed. */
+const ATTACHMENTS_KEEP_MS = 30 * 24 * 60 * 60_000
+let prunedAt = 0
+
+function pruneAttachments(root: string): void {
+  const now = Date.now()
+  if (now - prunedAt < 24 * 60 * 60_000) return
+  prunedAt = now
+  try {
+    for (const entry of readdirSync(root, { withFileTypes: true })) {
+      const path = join(root, entry.name)
+      if (entry.isDirectory() && now - statSync(path).mtimeMs > ATTACHMENTS_KEEP_MS) rmSync(path, { recursive: true, force: true })
+    }
+  } catch {
+    // No folder yet, or one being removed: the next message tries again tomorrow.
+  }
+}
 
 /** A session with an agent: Claude Code, Codex or an ACP agent. The host always uses it the same way. */
 export interface AgentSession {

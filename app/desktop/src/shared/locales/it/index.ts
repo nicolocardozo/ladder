@@ -20,6 +20,7 @@ import presets from './presets'
 import settings from './settings'
 import shell from './shell'
 import shortcuts from './shortcuts'
+import usage from './usage'
 import views from './views'
 
-registerCatalog('it', { ...agents, ...agentCatalog, ...advice, ...agentFlow, ...delegation, ...browser, ...connections, ...nav, ...editor, ...chat, ...shell, ...views, ...inspector, ...media, ...host, ...shortcuts, ...presets, ...settings, ...devices, ...plans, ...cli })
+registerCatalog('it', { ...agents, ...agentCatalog, ...advice, ...agentFlow, ...delegation, ...browser, ...connections, ...nav, ...editor, ...chat, ...shell, ...views, ...inspector, ...media, ...host, ...shortcuts, ...presets, ...settings, ...devices, ...plans, ...cli, ...usage })

@@ -1,6 +1,6 @@
 // Queued messages above the composer: a click makes them editable, × removes them.
 import { useLayoutEffect, useRef, useState } from 'react'
-import { Clock, Image as ImageIcon, X } from 'lucide-react'
+import { Clock, Paperclip, X } from 'lucide-react'
 import type { QueuedMessage } from '@shared/protocol'
 import { plural, t } from '@shared/i18n'
 import { isSendKey, sendKeyCombos, useSendKey } from '@/lib/send-key'
@@ -86,10 +86,10 @@ export function QueueList({ queue, onQueueChange, canSteer = false, onDeliver, r
             )}
             {images > 0 && (
               <span
-                aria-label={plural(images, '{n} image', '{n} images')}
+                aria-label={plural(images, '{n} attachment', '{n} attachments')}
                 className="mt-px inline-flex h-[18px] shrink-0 items-center gap-1 font-mono text-xs text-muted-foreground"
               >
-                <ImageIcon aria-hidden className="size-3" strokeWidth={1.9} />
+                <Paperclip aria-hidden className="size-3" strokeWidth={1.9} />
                 {images}
               </span>
             )}

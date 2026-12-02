@@ -1,5 +1,5 @@
 // Small pieces shared by the chat.
-import { File, Image as ImageIcon } from 'lucide-react'
+import { File, FileText, Image as ImageIcon } from 'lucide-react'
 import type { MouseEvent } from 'react'
 import { plural, t } from '@shared/i18n'
 import { cn } from '@/lib/utils'
@@ -44,7 +44,7 @@ export function FileChip({ path, line, label }: { path: string; line?: number; l
   )
 }
 
-/** Attachments of a user message: only name and type, the image is not kept. */
+/** Attachments of a user message: only name and type, the file is not kept. */
 export function AttachmentChips({ attachments }: { attachments: { name: string; mediaType: string }[] }) {
   return (
     <ul aria-label={plural(attachments.length, '{n} attachment', '{n} attachments')} className="flex flex-wrap gap-1">
@@ -54,7 +54,11 @@ export function AttachmentChips({ attachments }: { attachments: { name: string; 
           title={attachment.name}
           className="inline-flex h-[22px] max-w-[240px] min-w-0 items-center gap-1 rounded-[6px] border border-border bg-background/70 px-1.5 text-xs text-secondary-foreground dark:border-input/70 dark:bg-background/40"
         >
-          <ImageIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" strokeWidth={1.8} />
+          {attachment.mediaType === 'application/pdf' ? (
+            <FileText aria-hidden className="size-3 shrink-0 text-muted-foreground" strokeWidth={1.8} />
+          ) : (
+            <ImageIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" strokeWidth={1.8} />
+          )}
           <span className="truncate">{attachment.name}</span>
         </li>
       ))}

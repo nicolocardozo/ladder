@@ -4,10 +4,10 @@ import { fileTabId } from '@shared/file-tabs'
 import type { AgentBrowserState } from '@shared/protocol'
 import { t } from '@shared/i18n'
 import { shortcutLabel } from '@shared/shortcuts'
-import { SessionMenuContent } from '@/components/session-menu'
+import { itemClass, SessionMenuContent } from '@/components/session-menu'
 import { AgentMark } from '@/components/agent-mark'
 import { SessionGlyph } from '@/components/status'
-import { ContextMenu, ContextMenuTrigger } from '@/components/ui/context-menu'
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { Kbd } from '@/components/ui/kbd'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { agentStatusText, hasAgentTab } from '@/lib/browser-agent'
@@ -21,8 +21,51 @@ import { browserColumnActive, isBrowserColumnOpen, liveColumns, useApp } from '@
 const NO_TABS: string[] = []
 const NO_FILES: { root: string; path: string }[] = []
 
+type StripTab = { kind: 'session'; id: string } | { kind: 'file'; id: string; root: string; path: string }
+
 /**
- * Tabs for the sessions and files open in the project. Closing a tab does not stop the session. Right click: the session's actions.
+ * Closes tabs of the strip. Sessions keep running; a file with unsaved changes stays open (each would ask on its own,
+ * and only one question can be on screen). If the active tab goes, `keep` (the tab the menu was opened on) becomes active.
+ */
+function closeTabs(projectId: string, list: StripTab[], keep?: StripTab): void {
+  const { closeTab, closeFile, dirtyFiles, selection } = useApp.getState()
+  const activeId = selection.kind === 'session' ? selection.sessionId : selection.kind === 'file' ? fileTabId(selection.root, selection.path) : null
+  for (const tab of list) {
+    if (tab.kind === 'session') closeTab(projectId, tab.id)
+    else if (!dirtyFiles[tab.id]) closeFile(projectId, tab.root, tab.path)
+  }
+  if (!keep || !list.some((tab) => tab.id === activeId)) return
+  const { select, openFile } = useApp.getState()
+  if (keep.kind === 'session') select({ kind: 'session', projectId, sessionId: keep.id })
+  else openFile(projectId, keep.root, keep.path)
+}
+
+/** Close, Close others, Close to the right, Close all: on every tab of the strip, sessions and files together. */
+function CloseItems({ projectId, strip, index }: { projectId: string; strip: StripTab[]; index: number }) {
+  const tab = strip[index]
+  const others = strip.filter((_, i) => i !== index)
+  const toRight = strip.slice(index + 1)
+  return (
+    <>
+      <ContextMenuItem className={itemClass} onClick={() => closeTabs(projectId, [tab])}>
+        {t('Close')}
+      </ContextMenuItem>
+      <ContextMenuItem className={itemClass} disabled={others.length === 0} onClick={() => closeTabs(projectId, others, tab)}>
+        {t('Close others')}
+      </ContextMenuItem>
+      <ContextMenuItem className={itemClass} disabled={toRight.length === 0} onClick={() => closeTabs(projectId, toRight, tab)}>
+        {t('Close to the right')}
+      </ContextMenuItem>
+      <ContextMenuItem className={itemClass} onClick={() => closeTabs(projectId, strip)}>
+        {t('Close all')}
+      </ContextMenuItem>
+    </>
+  )
+}
+
+/**
+ * Tabs for the sessions and files open in the project. Closing a tab does not stop the session. Right click: closing tabs
+ * and, on a chat, the session's actions.
  * Browser pages are not here: they live in the browser column on the right (components/browser/browser-column.tsx).
  * They are reordered by dragging (chats among chats, files among files) or with ⌘⌥⇧← and ⌘⌥⇧→ on the active tab.
  */
@@ -45,6 +88,8 @@ export function TabBar({ projectId, activeSessionId, activeFile }: { projectId: 
   const closeColumn = useApp((s) => s.closeColumn)
   const reorderTab = useApp((s) => s.reorderTab)
   const visible = tabs.filter((id) => sessions[id] && !sessions[id].archived)
+  // The strip in screen order: chats first, then files. "To the right" follows it.
+  const strip: StripTab[] = [...visible.map((id) => ({ kind: 'session' as const, id })), ...files.map((file) => ({ kind: 'file' as const, id: fileTabId(file.root, file.path), ...file }))]
   // Split columns of the project (empty if there is no split).
   const columns = liveColumns({ projects, sessions, ui }, projectId)
   // ⌘click (Ctrl outside macOS) on a chat tab: adds it to the columns or, if already there, removes it. The click after a drag is absorbed elsewhere.
@@ -99,7 +144,7 @@ export function TabBar({ projectId, activeSessionId, activeFile }: { projectId: 
         {agentWorking[0] ? agentStatusText(agentWorking[0]) : ''}
       </span>
       <div className="flex min-w-0 items-center gap-0.5 overflow-x-auto no-scrollbar" role="tablist" aria-label={t('Open sessions')} onPointerDown={startDrag}>
-      {visible.map((id) => {
+      {visible.map((id, index) => {
         const session = sessions[id]
         const active = id === activeSessionId
         const column = columns.indexOf(id) + 1
@@ -158,32 +203,37 @@ export function TabBar({ projectId, activeSessionId, activeFile }: { projectId: 
                 <X className="size-3" />
               </button>
             </ContextMenuTrigger>
-            <SessionMenuContent variant="context" session={session} project={project} />
+            <SessionMenuContent variant="context" session={session} project={project} leading={<CloseItems projectId={projectId} strip={strip} index={index} />} />
           </ContextMenu>
         )
       })}
-      {files.map((file) => {
+      {files.map((file, fileIndex) => {
         const id = fileTabId(file.root, file.path)
         const active = id === activeFile
         const dirty = Boolean(dirtyFiles[id])
         const name = file.path.split('/').pop() ?? file.path
         return (
-          <div key={id} role="tab" data-tab-id={id} data-tab-kind="file" aria-selected={active} className={cn('group flex h-7 max-w-[180px] min-w-[84px] shrink items-center gap-1 rounded-md pr-0.5 pl-2 text-sm text-muted-foreground select-none data-[dragging=true]:bg-accent', active ? 'bg-accent text-foreground' : 'hover:bg-accent/60')}>
-            <button type="button" onClick={() => openFile(projectId, file.root, file.path)} className="flex min-w-0 flex-1 items-center gap-1.5 outline-none focus-visible:underline" title={`${file.root}/${file.path}`}>
-              <FileText aria-hidden className="size-3.5 shrink-0" strokeWidth={1.75} />
-              <span className={cn('truncate', active && 'font-medium')}>{name}</span>
-            </button>
-            <button
-              type="button"
-              data-tab-close
-              aria-label={t('Close {title}', { title: name })}
-              onClick={() => closeFile(projectId, file.root, file.path)}
-              className={cn('grid size-[18px] shrink-0 place-items-center rounded text-faint outline-none hover:bg-background/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50', !active && !dirty && 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100')}
-            >
-              {dirty && <span aria-label={t('Unsaved')} className="block size-2 rounded-full bg-foreground/70 group-hover:hidden" />}
-              <X className={cn('size-3', dirty && 'hidden group-hover:block')} />
-            </button>
-          </div>
+          <ContextMenu key={id}>
+            <ContextMenuTrigger role="tab" data-tab-id={id} data-tab-kind="file" aria-selected={active} className={cn('group flex h-7 max-w-[180px] min-w-[84px] shrink items-center gap-1 rounded-md pr-0.5 pl-2 text-sm text-muted-foreground select-none data-[dragging=true]:bg-accent', active ? 'bg-accent text-foreground' : 'hover:bg-accent/60 data-[popup-open]:bg-accent/60')}>
+              <button type="button" onClick={() => openFile(projectId, file.root, file.path)} className="flex min-w-0 flex-1 items-center gap-1.5 outline-none focus-visible:underline" title={`${file.root}/${file.path}`}>
+                <FileText aria-hidden className="size-3.5 shrink-0" strokeWidth={1.75} />
+                <span className={cn('truncate', active && 'font-medium')}>{name}</span>
+              </button>
+              <button
+                type="button"
+                data-tab-close
+                aria-label={t('Close {title}', { title: name })}
+                onClick={() => closeFile(projectId, file.root, file.path)}
+                className={cn('grid size-[18px] shrink-0 place-items-center rounded text-faint outline-none hover:bg-background/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50', !active && !dirty && 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100')}
+              >
+                {dirty && <span aria-label={t('Unsaved')} className="block size-2 rounded-full bg-foreground/70 group-hover:hidden" />}
+                <X className={cn('size-3', dirty && 'hidden group-hover:block')} />
+              </button>
+            </ContextMenuTrigger>
+            <ContextMenuContent className="w-auto min-w-52">
+              <CloseItems projectId={projectId} strip={strip} index={visible.length + fileIndex} />
+            </ContextMenuContent>
+          </ContextMenu>
         )
       })}
       {activeSessionId === null && !activeFile && (visible.length > 0 || files.length > 0) && (

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { BadgeCheck, Bell, Bot, Check, Database, GitFork, Keyboard, Moon, Palette, Plug, Smartphone, SlidersHorizontal, Sun, type LucideIcon } from 'lucide-react'
+import { BadgeCheck, ChartColumn, Bell, Bot, Check, Database, GitFork, Keyboard, Moon, Palette, Plug, Smartphone, SlidersHorizontal, Sun, type LucideIcon } from 'lucide-react'
 import type { AcpAgentSpec, AgentStatus, AppPrefs, ChatFont } from '@shared/protocol'
 import { request } from '@/lib/host-client'
 import { getLocale, localeTag, LOCALES, plural, t } from '@shared/i18n'
@@ -26,6 +26,7 @@ import { SystemSection } from '@/components/settings-system'
 import { WorkspaceSection } from '@/components/settings-workspace'
 import { REQUEST_SOUNDS, system } from '@/lib/system-bridge'
 import { cn } from '@/lib/utils'
+import { UsageSection } from './settings-usage'
 import { phoneAccessAllowed } from '@shared/remote/availability'
 
 /** Theme preview with its colors: sidebar, message, reply, request, states. */
@@ -68,6 +69,7 @@ const ALL_SECTIONS: { id: Section; label: string; icon: LucideIcon }[] = [
   { id: 'appearance', label: 'Appearance', icon: Palette },
   { id: 'notifications', label: 'Notifications', icon: Bell },
   { id: 'subscriptions', label: 'Subscriptions', icon: BadgeCheck },
+  { id: 'usage', label: 'Usage', icon: ChartColumn },
   { id: 'agents', label: 'Agents', icon: Bot },
   { id: 'defaults', label: 'New sessions', icon: SlidersHorizontal },
   { id: 'shortcuts', label: 'Shortcuts', icon: Keyboard },
@@ -116,6 +118,7 @@ export function SettingsDialog() {
             {section === 'appearance' && <AppearanceSection open={open} />}
             {section === 'notifications' && <NotificationsSection />}
             {section === 'subscriptions' && <SubscriptionsSection />}
+            {section === 'usage' && <UsageSection />}
             {section === 'agents' && <AgentsSection />}
             {section === 'defaults' && <DefaultsSection />}
             {section === 'shortcuts' && <ShortcutsSection />}

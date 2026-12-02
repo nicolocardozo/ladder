@@ -63,7 +63,7 @@ export const UserBubble = memo(function UserBubble({ text, steered, attachments 
               <Image key={`${a.name}-${i}`} source={{ uri }} accessibilityLabel={t('Photo {n} of {total}', { n: i + 1, total: attachments.length })} accessibilityIgnoresInvertColors style={{ width: 96, height: 96, borderRadius: RADIUS.lg, backgroundColor: c.surface }} />
             ) : (
               <View key={`${a.name}-${i}`} accessible accessibilityLabel={a.name} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, minHeight: 32, borderRadius: RADIUS.md, backgroundColor: c.surface }}>
-                <Icon name="image" size={16} color={c.textMuted} />
+                <Icon name={a.mediaType === 'application/pdf' ? 'file' : 'image'} size={16} color={c.textMuted} />
                 <Text variant="caption" tone="muted" numberOfLines={1} style={{ maxWidth: 180 }}>
                   {a.name}
                 </Text>
