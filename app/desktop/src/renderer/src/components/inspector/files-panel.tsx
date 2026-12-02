@@ -311,13 +311,17 @@ export function FilesPanel({ projectId, sessionId, root, items, composerKey, req
 
   const virtualizer = useVirtualizer({ count: rows.length, getScrollElement: () => scroller.current, estimateSize: () => 24, overscan: 12 })
 
-  // The file opened from outside scrolls into view in the tree.
+  // The file just opened scrolls into view in the tree, once: it may appear a moment later, when its folders open or
+  // the tree arrives, but opening another folder afterwards must not pull the view back to it.
+  const scrolledFor = useRef<number | null>(null)
   useEffect(() => {
-    if (!open) return
+    if (!open || scrolledFor.current === open.nonce) return
     const index = rows.findIndex((r) => r.node.path === open.path)
-    if (index >= 0) virtualizer.scrollToIndex(index, { align: 'auto' })
+    if (index < 0) return
+    scrolledFor.current = open.nonce
+    virtualizer.scrollToIndex(index, { align: 'auto' })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open?.nonce, rows.length])
+  }, [open?.nonce, rows])
 
   if (error) return <PanelNote tone="error">{error}</PanelNote>
 
