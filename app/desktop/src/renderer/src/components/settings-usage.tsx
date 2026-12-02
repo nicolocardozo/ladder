@@ -8,6 +8,7 @@ import { AgentMark } from '@/components/agent-mark'
 import { Spinner } from '@/components/chat/bits'
 import { request } from '@/lib/host-client'
 import { cn } from '@/lib/utils'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
 type Metric = 'cost' | 'tokens'
 
@@ -111,7 +112,10 @@ export function UsageSection() {
               </Breakdown>
             </div>
             <section aria-label={report.bucketMs < 86_400_000 ? t('Per hour') : t('Per day')} className="min-w-0">
-              <h3 className="text-sm font-semibold">{report.bucketMs < 86_400_000 ? t('Per hour') : t('Per day')}</h3>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <h3 className="text-sm font-semibold">{report.bucketMs < 86_400_000 ? t('Per hour') : t('Per day')}</h3>
+                <Legend agents={AGENT_ORDER.filter((agent) => report.agents.some((a) => a.agent === agent))} />
+              </div>
               <Chart report={report} metric={metric} />
             </section>
           </div>
@@ -213,46 +217,97 @@ function EmptyRow({ text }: { text: string }) {
   return <p className="px-3 py-2 text-xs text-muted-foreground">{text}</p>
 }
 
-/** Stacked bars, one per day (or hour): Claude Code below, Codex above. Each bar says its numbers on hover. */
+/** Stacked bars, one per day (or hour): Claude Code below, Codex above. Hovering a bar shows its date and the value of each agent. */
 function Chart({ report, metric }: { report: UsageReport; metric: Metric }) {
+  const [hovered, setHovered] = useState<number | null>(null)
   const hourly = report.bucketMs < 86_400_000
   const amount = (bar: UsageReport['series'][number], agent: UsageAgent) => (metric === 'cost' ? bar.costUsd[agent] : bar.tokens[agent])
-  const max = Math.max(0, ...report.series.map((bar) => AGENT_ORDER.reduce((sum, agent) => sum + amount(bar, agent), 0)))
+  const peak = Math.max(0, ...report.series.map((bar) => AGENT_ORDER.reduce((sum, agent) => sum + amount(bar, agent), 0)))
   const when = (at: number) =>
-    new Date(at).toLocaleString(localeTag(), hourly ? { hour: '2-digit', minute: '2-digit' } : { day: 'numeric', month: 'short' })
+    new Date(at).toLocaleString(localeTag(), hourly ? { weekday: 'short', hour: '2-digit', minute: '2-digit' } : { weekday: 'short', day: 'numeric', month: 'short' })
+  const axis = (at: number) => new Date(at).toLocaleString(localeTag(), hourly ? { hour: '2-digit', minute: '2-digit' } : { day: 'numeric', month: 'short' })
   const shown = (n: number) => (metric === 'cost' ? usd(n) : compact(n))
   const agents = AGENT_ORDER.filter((agent) => report.agents.some((a) => a.agent === agent))
   const first = report.series[0]
   const last = report.series[report.series.length - 1]
+  const active = hovered !== null ? report.series[hovered] : null
   return (
-    <div className="mt-3">
-      <div role="img" aria-label={t('Usage per period, highest {max}', { max: shown(max) })} className="flex h-56 items-end gap-[2px] rounded-lg border border-border px-2 pt-3 pb-2">
-        {report.series.map((bar) => {
-          const sum = AGENT_ORDER.reduce((s, agent) => s + amount(bar, agent), 0)
-          const title = [when(bar.at), ...agents.map((agent) => `${AGENT_NAME[agent]}: ${shown(amount(bar, agent))}`)].join('\n')
-          return (
-            <div key={bar.at} title={title} className="flex h-full min-w-0 flex-1 flex-col-reverse rounded-t-[3px] hover:bg-accent/60">
-              {max > 0 &&
-                AGENT_ORDER.map((agent) => {
-                  const part = amount(bar, agent)
-                  return part > 0 ? <div key={agent} className={cn('w-full first:rounded-b-none last:rounded-t-[3px]', AGENT_COLOR[agent])} style={{ height: `${(part / max) * 100}%`, minHeight: sum > 0 ? 1 : 0 }} /> : null
-                })}
-            </div>
-          )
-        })}
+    <div className="mt-3 rounded-lg border border-border bg-muted/20 px-3 pt-4 pb-3">
+      <div className="relative h-56 border-b border-border" onMouseLeave={() => setHovered(null)}>
+        <div role="img" aria-label={t('Usage per period, highest {max}', { max: shown(peak) })} className="relative flex h-full items-end gap-[2px]">
+          {report.series.map((bar, index) => {
+            const sum = AGENT_ORDER.reduce((s, agent) => s + amount(bar, agent), 0)
+            return (
+              <div
+                key={bar.at}
+                onMouseEnter={() => setHovered(index)}
+                className={cn('flex h-full min-w-0 flex-1 flex-col-reverse rounded-t-[3px]', hovered === index && 'bg-accent/60')}
+              >
+                {peak > 0 &&
+                  AGENT_ORDER.map((agent) => {
+                    const part = amount(bar, agent)
+                    return part > 0 ? <div key={agent} className={cn('w-full last:rounded-t-[3px]', AGENT_COLOR[agent], hovered !== null && hovered !== index && 'opacity-60')} style={{ height: `${(part / peak) * 100}%`, minHeight: sum > 0 ? 1 : 0 }} /> : null
+                  })}
+              </div>
+            )
+          })}
+        </div>
+        {active && hovered !== null && (
+          <div
+            role="status"
+            className="pointer-events-none absolute top-0 z-10 min-w-36 rounded-md border border-border bg-popover px-2.5 py-1.5 text-xs text-popover-foreground shadow-md"
+            style={hovered < report.series.length / 2 ? { left: `calc(${((hovered + 1) / report.series.length) * 100}% + 6px)` } : { right: `calc(${(1 - hovered / report.series.length) * 100}% + 6px)` }}
+          >
+            <p className="font-medium">{when(active.at)}</p>
+            {agents.map((agent) => (
+              <p key={agent} className="mt-0.5 flex items-center gap-1.5">
+                <span aria-hidden className={cn('size-2 shrink-0 rounded-full', AGENT_COLOR[agent])} />
+                <span className="min-w-0 flex-1 text-muted-foreground">{AGENT_NAME[agent]}</span>
+                <span className="tabular-nums">{shown(amount(active, agent))}</span>
+              </p>
+            ))}
+            {agents.length > 1 && (
+              <p className="mt-1 flex justify-between border-t border-border pt-1 font-medium">
+                <span>{t('Total')}</span>
+                <span className="tabular-nums">{shown(agents.reduce((sum, agent) => sum + amount(active, agent), 0))}</span>
+              </p>
+            )}
+          </div>
+        )}
       </div>
       <div className="mt-1.5 flex justify-between text-xs text-muted-foreground tabular-nums">
-        <span>{first ? when(first.at) : ''}</span>
-        <span>{last ? when(last.at) : ''}</span>
+        <span>{first ? axis(first.at) : ''}</span>
+        <span>{last ? axis(last.at) : ''}</span>
       </div>
-      <div className="mt-3 flex flex-wrap gap-4 text-xs text-muted-foreground">
-        {agents.map((agent) => (
-          <span key={agent} className="flex items-center gap-1.5">
-            <span aria-hidden className={cn('size-2 rounded-full', AGENT_COLOR[agent])} />
-            {AGENT_NAME[agent]}
-          </span>
-        ))}
-      </div>
+    </div>
+  )
+}
+
+const LEGEND_SHOWN = 3
+
+/** Legend of the chart series: up to three, the others in a "+N" whose tooltip names them. */
+function Legend({ agents }: { agents: UsageAgent[] }) {
+  const shown = agents.slice(0, LEGEND_SHOWN)
+  const rest = agents.slice(LEGEND_SHOWN)
+  const item = (agent: UsageAgent) => (
+    <span key={agent} className="flex items-center gap-1.5">
+      <span aria-hidden className={cn('size-2 rounded-full', AGENT_COLOR[agent])} />
+      {AGENT_NAME[agent]}
+    </span>
+  )
+  return (
+    <div className="ml-auto flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
+      {shown.map(item)}
+      {rest.length > 0 && (
+        <Tooltip>
+          <TooltipTrigger render={<button type="button" />} className="rounded-[4px] tabular-nums outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50">
+            +{rest.length}
+          </TooltipTrigger>
+          <TooltipContent>
+            <span className="flex flex-col gap-1">{rest.map(item)}</span>
+          </TooltipContent>
+        </Tooltip>
+      )}
     </div>
   )
 }

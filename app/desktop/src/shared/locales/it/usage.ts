@@ -20,6 +20,7 @@ const it: Record<string, string> = {
   '{tokens} tokens are counted without a cost: Ladder doesn’t know the API prices of those models.': '{tokens} token sono contati senza costo: Ladder non conosce i prezzi API di quei modelli.',
   'Per day': 'Per giorno',
   'Per hour': 'Per ora',
+  Total: 'Totale',
   'Usage per period, highest {max}': 'Consumo per periodo, massimo {max}'
 }
 

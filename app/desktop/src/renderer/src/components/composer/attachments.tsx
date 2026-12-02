@@ -116,40 +116,66 @@ export function toAttachment(image: PendingImage): Attachment {
   return { name: image.name, mediaType: image.mediaType, data: image.url.slice(image.url.indexOf(',') + 1) }
 }
 
+/**
+ * Attachments as compact chips above the text: a small preview (or the PDF icon), the name and a detail (size in pixels
+ * for an image, weight for a PDF). An image opens enlarged on click; the × removes it.
+ */
 export function AttachmentStrip({ images, onRemove }: { images: PendingImage[]; onRemove: (id: string) => void }) {
   const [viewing, setViewing] = useState<string | null>(null)
+  // Pixel size, read when the preview loads: the data URL already holds the whole image.
+  const [dimensions, setDimensions] = useState<Record<string, string>>({})
   const pictures = images.filter((image) => isImageType(image.mediaType))
   return (
     <>
-      <ul aria-label={t('Attachments')} className="flex flex-wrap gap-2 px-3 pt-3">
-        {images.map((image) => (
-          <li key={image.id} title={`${image.name} · ${formatSize(image.size)}`} className="group relative size-14 overflow-hidden rounded-lg border border-input bg-muted">
-            {isImageType(image.mediaType) ? (
+      <ul aria-label={t('Attachments')} className="flex flex-wrap gap-1.5 px-3 pt-3">
+        {images.map((image) => {
+          const picture = isImageType(image.mediaType)
+          const detail = picture ? dimensions[image.id] : formatSize(image.size)
+          const body = (
+            <>
+              {picture ? (
+                <img
+                  src={image.url}
+                  alt=""
+                  draggable={false}
+                  onLoad={(event) => {
+                    const { naturalWidth: w, naturalHeight: h } = event.currentTarget
+                    if (w && h) setDimensions((current) => ({ ...current, [image.id]: `${w}×${h}` }))
+                  }}
+                  className="size-4 shrink-0 rounded-[3px] object-cover"
+                />
+              ) : (
+                <FileText aria-hidden className="size-3.5 shrink-0 text-muted-foreground" strokeWidth={1.8} />
+              )}
+              <span className="min-w-0 truncate text-secondary-foreground">{image.name}</span>
+              {detail && <span className="shrink-0 text-faint tabular-nums">{detail}</span>}
+            </>
+          )
+          return (
+            <li key={image.id} title={`${image.name} · ${formatSize(image.size)}`} className="flex h-7 max-w-[260px] min-w-0 items-center rounded-md border border-input bg-muted/40 text-xs">
+              {picture ? (
+                <button
+                  type="button"
+                  aria-label={t('View {name}', { name: image.name })}
+                  onClick={() => setViewing(image.id)}
+                  className="flex h-full min-w-0 flex-1 cursor-zoom-in items-center gap-1.5 rounded-l-[inherit] pl-1.5 outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
+                >
+                  {body}
+                </button>
+              ) : (
+                <span className="flex min-w-0 flex-1 items-center gap-1.5 pl-2">{body}</span>
+              )}
               <button
                 type="button"
-                aria-label={t('View {name}', { name: image.name })}
-                onClick={() => setViewing(image.id)}
-                className="block size-full cursor-zoom-in rounded-[inherit] outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
+                aria-label={t('Remove {name}', { name: image.name })}
+                onClick={() => onRemove(image.id)}
+                className="grid h-full w-6 shrink-0 place-items-center rounded-r-[inherit] text-faint outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
               >
-                <img src={image.url} alt="" draggable={false} className="size-full object-cover" />
+                <X className="size-3" strokeWidth={2.2} />
               </button>
-            ) : (
-              // A PDF has no preview here: icon and name, enough to recognize it before sending.
-              <span role="img" aria-label={image.name} className="flex size-full flex-col items-center justify-center gap-0.5 px-1">
-                <FileText aria-hidden className="size-5 shrink-0 text-muted-foreground" strokeWidth={1.6} />
-                <span className="w-full truncate text-center text-xs leading-none text-muted-foreground">{image.name}</span>
-              </span>
-            )}
-            <button
-              type="button"
-              aria-label={t('Remove {name}', { name: image.name })}
-              onClick={() => onRemove(image.id)}
-              className="absolute top-1 right-1 grid size-[18px] place-items-center rounded-full border border-input bg-popover/95 text-muted-foreground opacity-0 shadow-sm outline-none transition-opacity group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/50"
-            >
-              <X className="size-3" strokeWidth={2.2} />
-            </button>
-          </li>
-        ))}
+            </li>
+          )
+        })}
       </ul>
       <ImageViewer images={pictures} id={viewing} onChange={setViewing} />
     </>

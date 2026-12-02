@@ -1,4 +1,4 @@
-import { ArrowRightLeft, Check, ChevronLeft, ChevronRight, Ellipsis, Folder, FolderInput, FolderMinus, FolderOpen, FolderPlus, GitFork, GitPullRequest, Globe, Inbox, ListPlus, PanelLeft, Plus, RefreshCw, Search, Settings, Sparkles, SquarePen, SquareTerminal, TriangleAlert, X, type LucideIcon } from 'lucide-react'
+import { ArrowRightLeft, Check, ChevronLeft, ChevronRight, Ellipsis, Folder, FolderInput, FolderMinus, FolderOpen, FolderPlus, GitFork, GitPullRequest, Globe, Inbox, ListPlus, PanelLeft, Plus, RefreshCw, Search, Settings, Sparkles, SquarePen, SquareTerminal, X, type LucideIcon } from 'lucide-react'
 import { useShortcutsRevision } from '@/lib/use-shortcuts'
 import { shortcutLabel } from '@shared/shortcuts'
 import { forwardRef, useEffect, useMemo, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from 'react'
@@ -938,15 +938,15 @@ function useFooterServices(): FooterService[] {
   }, [entries, github, others])
 }
 
-/** A service mark in the footer. Disconnected or with an expired login: dimmed with a dot; near the usage limits: triangle like the usage icon in the composer. */
+/**
+ * A service mark in the footer, colored by state: red when signed out, expired or at the limit, amber near the limit,
+ * plain otherwise. The reason is in the tooltip and in the button's accessible name.
+ */
 function FooterServiceMark({ service }: { service: FooterService }) {
+  const tone = !service.linked || service.alert?.limited ? 'text-destructive' : service.alert ? 'text-attention' : 'text-foreground/75'
   return (
-    <span data-service={service.key} data-linked={service.linked} className="relative grid size-3.5 shrink-0 place-items-center">
-      {/* Expired or disconnected sign-in: the mark turns red (the reason is in the tooltip and in the button label). */}
-      <MaskIcon icon={service.icon} name={service.name} size={14} className={cn(service.linked ? 'text-foreground/75' : 'text-destructive')} />
-      {service.alert && (
-        <TriangleAlert aria-hidden data-alert strokeWidth={2.5} className={cn('absolute -top-[4px] -right-[4px] size-[8px] rounded-[2px] bg-sidebar', service.alert.limited ? 'text-destructive' : 'text-attention')} />
-      )}
+    <span data-service={service.key} data-linked={service.linked} data-alert={service.alert ? (service.alert.limited ? 'limited' : 'near') : undefined} className="grid size-3.5 shrink-0 place-items-center">
+      <MaskIcon icon={service.icon} name={service.name} size={14} className={tone} />
     </span>
   )
 }
