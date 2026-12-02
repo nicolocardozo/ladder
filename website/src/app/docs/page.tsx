@@ -134,7 +134,7 @@ export default function Page() {
                 </li>
                 <li>
                   Start a chat with <Kbd>⌘</Kbd> <Kbd>N</Kbd>, pick the agent, model, effort and permission level, and
-                  write what you want done. Type <Code>@</Code> to mention a file, paste or drop images, and keep writing
+                  write what you want done. Type <Code>@</Code> to mention a file, paste or drop images and PDFs, and keep writing
                   while the agent works: new messages wait in a queue you can edit.
                 </li>
               </ol>
@@ -156,7 +156,8 @@ export default function Page() {
               <p>
                 Approvals and questions from every project collect in one place, followed by errors and replies to read.
                 You can approve or answer without leaving the session in front of you: your draft and cursor stay where they
-                were. Edits longer than 40 lines are approved from the session, after you have read them.
+                were. Edits longer than 40 lines are approved from the session, after you have read them. Errors and replies
+                can be marked as read one by one or all together.
               </p>
               <p>
                 <Kbd>⌘</Kbd> <Kbd>⇧</Kbd> <Kbd>A</Kbd> jumps to the oldest request with the focus on Approve, and{" "}
@@ -384,8 +385,9 @@ note       = "Reviews and second opinions"`}</CodeBlock>
           <Section id="terminal" title="Terminal sessions">
             <Prose className="mt-5">
               <p>
-                The terminal (<Kbd>⌃</Kbd> <Kbd>`</Kbd>) has tabs per project, stays alive when you switch projects and
-                restarts in the same folder after a relaunch. <Kbd>⌘</Kbd> <Kbd>K</Kbd> clears it while it has focus (use{" "}
+                The terminal (<Kbd>⌃</Kbd> <Kbd>`</Kbd>) shows the terminals of the session you are in and of the project
+                (the other sessions&apos; are in a menu), stays alive when you switch projects and restarts in the same folder
+                after a relaunch. Right-click a folder in the files panel to open a terminal there. <Kbd>⌘</Kbd> <Kbd>K</Kbd> clears it while it has focus (use{" "}
                 <Kbd>⌘</Kbd> <Kbd>⇧</Kbd> <Kbd>P</Kbd> to open the command palette from there). Type <Code>@terminal</Code> in the message box to attach a
                 terminal&apos;s output to your message.
               </p>
@@ -559,8 +561,7 @@ note       = "Reviews and second opinions"`}</CodeBlock>
                 <Code>ladder_read_session</Code> show what each one is doing and which files it changed that they changed too;{" "}
                 <Code>ladder_wait</Code> waits for any of them to finish. A message to a session the agent did not start goes
                 through only after you approve it with a card, even in Full access; in Plan it can&apos;t send one. The session header shows{" "}
-                <strong>Waiting for…</strong> while an agent waits for another session, and <strong>Same files as…</strong>{" "}
-                when two sessions changed the same files.
+                <strong>Waiting for…</strong> while an agent waits for another session.
               </p>
               <p>
                 A session started by an agent, or from the terminal, says so in its header, with a link to the agent session
@@ -684,6 +685,12 @@ ladder attach <id>`}</CodeBlock>
                 A button in the message box shows the usage windows of the current agent and account (the five-hour window,
                 the weekly one and per model) and when each one resets. Ladder warns you as you get close to a limit, and it
                 can keep the Mac awake while an agent works.
+              </p>
+              <p>
+                <strong>Settings → Usage</strong> shows the tokens of Claude Code and Codex over the last day, week, month or
+                three months, and what they would cost at API prices, by agent, project and model, with a bar per day. It
+                reads the logs the agents keep on your Mac, so sessions started outside Ladder count too. Your plan bills
+                differently: the figure tells you how much work the plan is covering.
               </p>
               <p>
                 When an agent reaches its limit at the end of a turn, a card in the chat proposes another agent to continue

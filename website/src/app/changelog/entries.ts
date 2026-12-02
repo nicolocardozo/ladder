@@ -10,6 +10,24 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    date: "2026-12-02",
+    title: "Usage at API prices, PDF attachments and a tidier workspace",
+    summary: "Ladder 0.1.7: see what your agents' tokens would cost, attach PDFs, and keep terminals, tabs and errors under control.",
+    items: [
+      "Settings → Usage shows the tokens of Claude Code and Codex and what they would cost at API prices, by agent, project and model, with a bar per day. It reads the agents' own logs on your Mac, so sessions started outside Ladder count too.",
+      "Attach PDFs as well as images. Small PDFs go to Claude inside the message; larger ones, and those for Codex and ACP agents, are saved on your Mac for the agent to read.",
+      "Attachments show as compact chips with a small preview; click an image to see it enlarged.",
+      "Right-click a file or folder in the files panel: open it, open it in a tab or in your editor, open a terminal there, mention it in the chat, copy its path or show it in Finder.",
+      "The terminal panel shows the terminals of the session you are in and of the project; the others are one click away. Tabs scroll when there are many, and a setup that succeeds closes its terminal.",
+      "Right-click a session, file or terminal tab to close it, the others, those to the right or all of them.",
+      "Opening a session takes you to the bottom, to the first unread message or back where you were reading.",
+      "The bottom of the chat says when the agent is waiting for background agents or left commands running.",
+      "A new chat no longer pulls you back to it when its session starts while you are working elsewhere.",
+      "Errors in Waiting can be marked as read one by one or all together.",
+      "A project shows that it is working while its sub-agents run, and subscription marks turn amber near a limit and red when signed out or at the limit.",
+    ],
+  },
+  {
     date: "2026-11-28",
     title: "Commands in visible terminals, sessions that see each other and a localhost mark",
     summary: "Ladder 0.1.6: agents run commands where you can watch them, coordinate with the sessions you started, and Ladder shows what is still running.",
