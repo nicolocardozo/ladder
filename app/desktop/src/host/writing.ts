@@ -222,6 +222,7 @@ export const PR_SYSTEM = [
   'The first line is the title (at most 80 characters, no final period); then a blank line; then the description in markdown: what changed and why, and how it was checked if the material says so.',
   'Keep it short and concrete. Match the language and conventions of the recent commit subjects; if there are none, use English.',
   'Follow the project rules if they are given. Do not write the issue link: it is added separately.',
+  'End the description with one line that starts with "Changelog:" and says in one short sentence what changes for the people who use the project, or "Changelog: none" if they see no difference.',
   GUARD
 ].join(' ')
 

@@ -1,6 +1,6 @@
 // "Create PR…": title and description are written here (by hand, or with "Generate text") and on confirmation go
 // to the agent, which pushes and runs `gh pr create` without rewriting them. Nothing starts until you press the confirm button.
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { GitPullRequest } from 'lucide-react'
 import type { PrPrepared, SessionSummary } from '@shared/protocol'
 import { sendToSession } from '@/components/prompt-dialog'
@@ -21,6 +21,14 @@ export function CreatePrDialog({ projectId, session, branch, base, onClose }: { 
   const [error, setError] = useState<string | null>(null)
   const inFlight = useRef(false)
   const text = useWrittenText({ kind: 'pr', projectId, session, value, onFill: (next) => (setValue(next), setError(null)) })
+  // The dialog opens already writing: title and description arrive by themselves, and stay yours to change before sending.
+  const started = useRef(false)
+  useEffect(() => {
+    if (started.current || !session || !text.availability.available) return
+    started.current = true
+    text.generate()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.id, text.availability.available])
 
   const title = value.head.trim()
   const canSubmit = Boolean(session) && title.length > 0 && !busy
