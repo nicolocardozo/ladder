@@ -3239,7 +3239,31 @@ export class Host {
     const own = this.commandLists.get(sessionId)
     if (own) return own
     if (row.agent === 'codex') return codexFixedCommands()
-    return this.lastCommands.get(`${row.agent}\0${this.cwdOf(row)}`) ?? []
+    return this.lastCommands.get(`${row.agent}\0${this.cwdOf(row)}`) ?? this.savedCommands(row)
+  }
+
+  /**
+   * The last list an agent reported, kept across restarts: per project (its own commands and skills) and per agent
+   * (the built-in ones, for a project where it never ran). Worktrees share the project's list.
+   */
+  private saveCommands(row: SessionRow, commands: SlashCommand[]): void {
+    if (row.mode === 'terminal' || commands.length === 0) return
+    const text = JSON.stringify(commands)
+    for (const key of [`commands:${row.agent}:${row.project_id}`, `commands:${row.agent}`]) {
+      if (this.kvGet(key) !== text) this.kvSet(key, text)
+    }
+  }
+
+  private savedCommands(row: SessionRow): SlashCommand[] {
+    for (const key of [`commands:${row.agent}:${row.project_id}`, `commands:${row.agent}`]) {
+      try {
+        const list = JSON.parse(this.kvGet(key) ?? 'null') as SlashCommand[] | null
+        if (Array.isArray(list) && list.length > 0) return list
+      } catch {
+        // A damaged entry: the next list the agent reports replaces it.
+      }
+    }
+    return []
   }
 
   /** Runs an agent / command: a turn like the others, but with a 'command' row in place of the user's. */
@@ -3762,7 +3786,10 @@ export class Host {
       commands: (commands) => {
         this.commandLists.set(sessionId, commands)
         const row = this.rows.get(sessionId)
-        if (row) this.lastCommands.set(`${row.agent}\0${this.cwdOf(row)}`, commands)
+        if (row) {
+          this.lastCommands.set(`${row.agent}\0${this.cwdOf(row)}`, commands)
+          this.saveCommands(row, commands)
+        }
         this.broadcast({ type: 'session.commands', sessionId, commands })
       },
       compacted: ({ trigger, preTokens, postTokens }) => {
