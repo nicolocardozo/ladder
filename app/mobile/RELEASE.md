@@ -7,13 +7,22 @@ Everything here is for you to do: nothing was built in the cloud, logged into or
 1. **Accounts**: Apple Developer Program (99 USD/year), Google Play Console (25 USD once), Expo (project `manybitstech/ladder`, id in `app.json`). `npx eas-cli login`.
 2. **Relay**: deploy it (`app/relay/README.md`: `wrangler login`, `wrangler deploy`, custom domain in `wrangler.toml`).
 3. **Default relay URL**: `REMOTE_DEFAULT_RELAY_URL` in `app/desktop/src/shared/protocol.ts` is `wss://relay.itsladder.dev`, served by the relay deployed from `app/relay` with `pnpm exec wrangler deploy --domain relay.itsladder.dev` (the itsladder.dev zone must be on the Cloudflare account; the domain is not written in `wrangler.toml`). Rebuild the Mac app too (phone and Mac share the constant) and test a real pairing across two networks.
-4. **Apple credentials**: `npx eas-cli credentials -p ios` (EAS creates the distribution certificate, provisioning profile and the **APNs key** for push; it asks for your Apple login, do it yourself). Register test iPhones for ad hoc builds with `npx eas-cli device:create`.
-5. **Android push (FCM v1)**: create a Firebase project, add the Android app `dev.nicolocardozo.ladder.mobile`, download `google-services.json`, create a service account key and upload it with `npx eas-cli credentials -p android` (FCM V1). Then add `"googleServicesFile": "./google-services.json"` under `android` in `app.json` (the file is not in the repo; keep it out of git, or provide it as an EAS file env var). Without it, Android builds but gets no push.
+4. **Apple credentials**: `npx eas-cli credentials -p ios`, once per build variant (`-e development`, `-e preview`, `-e production`: each has its own bundle id, see below). EAS creates the distribution certificate, provisioning profile and the **APNs key** for push; it asks for your Apple login, do it yourself). Register test iPhones for ad hoc builds with `npx eas-cli device:create`.
+5. **Android push (FCM v1)**: create a Firebase project, add the Android apps `dev.nicolocardozo.ladder.mobile`, `….mobile.dev` and `….mobile.preview` (one `google-services.json` lists them all), download `google-services.json`, create a service account key and upload it with `npx eas-cli credentials -p android` (FCM V1). Then add `"googleServicesFile": "./google-services.json"` under `android` in `app.json` (`app.config.ts` keeps it for every variant) (the file is not in the repo; keep it out of git, or provide it as an EAS file env var). Without it, Android builds but gets no push.
 6. **Fill the TODOs in `eas.json`**: `ascAppId` (App Store Connect > App > General > Apple ID), `appleTeamId`, Play service account key path (kept outside the repo).
 7. **Create the app records** with the final name: App Store Connect (try `Ladder`, fallback `Ladder Remote`), Play Console.
 
 ## 2. Config decisions already made (change here if you disagree)
 
+- **Three installable builds** (`app.config.ts`, from `APP_VARIANT` set per profile in `eas.json`; the package scripts `start`, `ios`, `android` set `development`). Each has its own name, bundle id and package, App Group, widget extension id and URL scheme, so they live side by side on one phone:
+
+  | Variant | Name | Bundle id / package | Scheme |
+  |---|---|---|---|
+  | development | Ladder Dev | `dev.nicolocardozo.ladder.mobile.dev` | `ladder-dev` |
+  | preview | Ladder Preview | `dev.nicolocardozo.ladder.mobile.preview` | `ladder-preview` |
+  | production | Ladder | `dev.nicolocardozo.ladder.mobile` | `ladder` |
+
+  The widget extension is `<bundle id>.widgets` and the App Group `group.<bundle id>`. The Mac's pairing QR is `ladder://pair#…`: opened from the system Camera it always goes to the store app, while each build's own scanner reads it fine. Without `APP_VARIANT` the config is the store app.
 - **Version** `1.0.0` (`app.json`, `package.json`). Build numbers are managed by EAS (`appVersionSource: remote`, `autoIncrement` in production). Bump `version` for every later store release.
 - **iPad: `supportsTablet: false`.** The app has a docked layout from 600 pt but no tablet design. With `true`, App Store Connect requires 13-inch iPad screenshots and review also runs on iPad, and a layout never designed for it is a rejection risk (4.0 / 2.1). iPhone-only apps still install on iPad in compatibility mode. Turn it on later after a proper iPad pass. Android tablets are not blocked; Play only asks for tablet screenshots to be featured on large screens.
 - **No OTA updates**: `expo-updates` is not installed, so no `channel` is set in `eas.json` either (add both together if you add OTA). Guideline 2.5.2: if you add it later, ship only JS bug fixes, never new features that change the review.
@@ -66,11 +75,11 @@ The `development` profile is a simulator build (no expo-dev-client: it did not c
 
 ## 8. Lock Screen: Live Activity and widget
 
-iOS only. Android has neither (see "Android" below). Built with `expo-widgets` + `@expo/ui` (SwiftUI layouts written in TypeScript), which adds a second Xcode target, `ExpoWidgetsTarget` (bundle id `dev.nicolocardozo.ladder.mobile.widgets`), to the app. Config: the `expo-widgets` entry in `app.json`, the asset plugin `plugins/withWidgetAssets.cjs`, layouts in `src/widgets/`, logic in `src/lib/live-activity.ts` and `src/lib/widget-snapshot.ts`, native glue in `src/host/live-activity.ts`.
+iOS only. Android has neither (see "Android" below). Built with `expo-widgets` + `@expo/ui` (SwiftUI layouts written in TypeScript), which adds a second Xcode target, `ExpoWidgetsTarget` (bundle id `dev.nicolocardozo.ladder.mobile.widgets` in the store app; each variant adds its suffix, see section 2), to the app. Config: the `expo-widgets` entry in `app.json`, the asset plugin `plugins/withWidgetAssets.cjs`, layouts in `src/widgets/`, logic in `src/lib/live-activity.ts` and `src/lib/widget-snapshot.ts`, native glue in `src/host/live-activity.ts`.
 
 **You must configure** (nothing was done in the cloud or in your Apple account):
 
-- **App Group** `group.dev.nicolocardozo.ladder.mobile`: register it in the Apple Developer portal (Identifiers > App Groups) and enable it on both App IDs. `eas build` does this for you if you let it manage credentials (`npx eas-cli credentials -p ios`, it asks for your Apple login).
+- **App Group** `group.dev.nicolocardozo.ladder.mobile` (and `….dev`, `….preview` for the other builds): register it in the Apple Developer portal (Identifiers > App Groups) and enable it on both App IDs. `eas build` does this for you if you let it manage credentials (`npx eas-cli credentials -p ios`, it asks for your Apple login).
 - **Second App ID** for the extension, `dev.nicolocardozo.ladder.mobile.widgets` (same App Group) and its provisioning profile. The config plugin writes the extension into `extra.eas.build.experimental.ios.appExtensions` (EAS reads it at build time), so `eas build` registers the second App ID and the profile with the same credentials flow: run `npx eas-cli credentials -p ios` once and accept the new target. Not tried here (no login).
 - **Entitlements** are generated by the config plugin: the app and the extension get `com.apple.security.application-groups`; the app gets `NSSupportsLiveActivities = true` in its Info.plist. No push entitlement is added for the extension (`enablePushNotifications: false`).
 - The ad hoc / TestFlight build must be rebuilt natively (`expo prebuild` is run by EAS): the extension is not available in Expo Go or in OTA updates.

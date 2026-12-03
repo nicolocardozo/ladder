@@ -10,6 +10,7 @@
 // they stay out of the encrypted cache. The attributes of a Live Activity live in the system store (ActivityKit): the title
 // of the session the user chose to follow goes there.
 import { requireOptionalNativeModule } from 'expo'
+import * as Application from 'expo-application'
 import { AppState, Platform } from 'react-native'
 import { plural, t } from '@shared/i18n'
 import { duration } from '@/lib/format'
@@ -28,11 +29,15 @@ import {
   type Op,
   type Tracks
 } from '@/lib/live-activity'
+import { schemeForBundleId, setAppScheme } from '@/lib/app-link'
 import { onWorldReset } from '@/lib/world-reset'
 import { buildSnapshot, snapshotKey, widgetTimeline, type WidgetText } from '@/lib/widget-snapshot'
 import { useApp } from '@/store/app'
 import { useLive } from '@/store/live'
 import { usePrefs } from '@/store/prefs'
+
+// Links from the Live Activity and the widget open this build (Ladder, Ladder Dev or Ladder Preview), not another one on the phone.
+setAppScheme(schemeForBundleId(Application.applicationId))
 
 /** This build has the extension (expo-widgets compiled into the native target): Android, web and Expo Go do not. */
 export const liveActivitySupported = (): boolean => Platform.OS === 'ios' && !!requireOptionalNativeModule('ExpoWidgets')

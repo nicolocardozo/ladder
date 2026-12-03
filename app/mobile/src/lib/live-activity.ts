@@ -5,6 +5,7 @@
 // Apple or Google: Expo cannot send ActivityKit pushes (they need APNs with a .p8 key, which the Mac does not have), so the app starts and
 // updates them itself while it is alive. See app/mobile/RELEASE.md, "Lock Screen" section.
 import type { AgentId, ChatItem, Project, SessionSummary } from '../../../desktop/src/shared/protocol.ts'
+import { appLink } from './app-link.ts'
 import { sessionState } from './session-state.ts'
 
 /** Phases shown: working, waiting for you, done, error. */
@@ -45,14 +46,14 @@ export interface ActivityProps {
   startedAt: number
   /** Already-formatted duration when the turn is over; null while it works. */
   took: string | null
-  /** `ladder://session/<id>`: tapping opens the session. */
+  /** `<scheme>://session/<id>`: tapping opens the session. */
   link: string
   text: ActivityText
 }
 
 export const markOf = (agent: AgentId): ActivityProps['mark'] => (agent === 'claude-code' ? 'claude' : agent === 'codex' ? 'codex' : 'other')
 
-export const sessionLink = (sessionId: string): string => `ladder://session/${encodeURIComponent(sessionId)}`
+export const sessionLink = (sessionId: string): string => appLink(`session/${encodeURIComponent(sessionId)}`)
 
 /** The ongoing turn in the in-memory chat: how many steps (tools) and since when. Null if there is no chat. */
 export function currentTurn(items: ChatItem[] | undefined): { steps: number; startedAt: number } | null {

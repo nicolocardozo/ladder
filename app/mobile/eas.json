@@ -5,6 +5,9 @@
   },
   "build": {
     "development": {
+      "env": {
+        "APP_VARIANT": "development"
+      },
       "distribution": "internal",
       "ios": {
         "simulator": true
@@ -14,6 +17,9 @@
       }
     },
     "preview": {
+      "env": {
+        "APP_VARIANT": "preview"
+      },
       "distribution": "internal",
       "ios": {
         "simulator": false
@@ -23,6 +29,9 @@
       }
     },
     "production": {
+      "env": {
+        "APP_VARIANT": "production"
+      },
       "distribution": "store",
       "autoIncrement": true,
       "android": {

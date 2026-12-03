@@ -2,6 +2,7 @@
 // The app writes them (in the shared group, where the extension reads them) on every state change; the widget has no network.
 // Pure logic only, tested with node --test.
 import type { Project, SessionSummary } from '../../../desktop/src/shared/protocol.ts'
+import { appLink } from './app-link.ts'
 import { sessionState } from './session-state.ts'
 
 /** After so long without updates the widget no longer says something is working: it shows "Updated 12 min ago". */
@@ -73,13 +74,13 @@ export interface WidgetProps extends WidgetSnapshot {
   stale: boolean
   /** "Updated 12 min ago", already written by the phone (in the chosen language); null while the data is fresh. */
   agoLabel: string | null
-  /** `ladder://waiting` if something is waiting, otherwise the root. */
+  /** `<scheme>://waiting` if something is waiting, otherwise the root. */
   link: string
   text: WidgetText
 }
 
 export function widgetProps(s: WidgetSnapshot, text: WidgetText, stale: boolean, agoLabel: string | null = null): WidgetProps {
-  return { ...s, stale, agoLabel, link: s.waiting > 0 ? 'ladder://waiting' : 'ladder://', text }
+  return { ...s, stale, agoLabel, link: appLink(s.waiting > 0 ? 'waiting' : ''), text }
 }
 
 export interface TimelineEntry {
