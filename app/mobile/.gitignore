@@ -4,3 +4,6 @@
 node_modules/
 dist/
 *.tsbuildinfo
+
+# Firebase config for Android push: kept out of git, given to EAS as the file variable GOOGLE_SERVICES_JSON
+google-services.json
