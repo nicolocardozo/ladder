@@ -2,7 +2,7 @@
 // It knows nothing about the transport (local WebSocket or relay): it receives an already open RemoteLink.
 // Relative imports (no @shared alias): the file is tested in-process with `node --test`.
 import { REMOTE_MAX_ATTACH_COMMAND, REMOTE_MAX_ATTACHMENTS, REMOTE_MAX_COMMAND } from '../../shared/protocol.ts'
-import type { AgentId, AgentStatus, FromRemoteHost, HostCommand, HostEvent, PermissionLevel, RemoteAgentStatus, RemoteAuthErrorCode, RemoteCommand, RemoteEvent, RemoteLogAction, RemoteLogEntry, RemotePage, RemoteProfile, RemoteProjectDefaults, RemoteSessionCreate, RemoteSnapshot, RequestResponse, SessionSummary, SlashCommand } from '../../shared/protocol.ts'
+import type { AgentId, AgentStatus, FromRemoteHost, HostCommand, HostEvent, PermissionLevel, RemoteAgentStatus, RemoteAuthErrorCode, RemoteCommand, RemoteEvent, RemoteLogAction, RemoteLogEntry, RemoteFilePatch, RemotePage, RemoteProfile, RemoteTurnDiff, RemoteProjectDefaults, RemoteSessionCreate, RemoteSnapshot, RequestResponse, SessionSummary, SlashCommand } from '../../shared/protocol.ts'
 import { isLocale, plural, t, type Locale } from '../../shared/i18n.ts'
 import { serverHandshake, type RemoteSession } from '../../shared/remote/session.ts'
 import type { NoiseKeyPair } from '../../shared/remote/noise.ts'
@@ -10,6 +10,7 @@ import { authErrorText, type DeviceRow, type RemoteAccess } from './access.ts'
 import { searchFiles } from './file-search.ts'
 import { carriesAttachmentsShape, declaredAttachments, isForwardedEventType, parseRemoteMessage, RemoteCommandError } from './allowlist.ts'
 import { imagePlaceholder } from '../../shared/image-placeholder.ts'
+import type { PlanState } from '../../shared/plan.ts'
 
 /** An already open byte channel: one message = one Noise message. Implemented by the local WebSocket and by the relay. */
 export interface RemoteLink {
@@ -26,7 +27,11 @@ export interface RemoteLink {
 /** What the gateway uses of the Host. */
 export interface RemoteHostApi {
   snapshot(): Promise<Extract<HostEvent, { type: 'snapshot' }>>
-  handle(command: Exclude<RemoteCommand, { type: 'session.page' | 'session.watch' | 'device.push.set' | 'device.notify.set' | 'device.state' | 'project.sessions.archived' | 'session.create' | 'project.files.search' | 'agents.usage' }> | Extract<HostCommand, { type: 'session.create' | 'agents.usage' }>, origin: object): Promise<unknown>
+  handle(command: Exclude<RemoteCommand, { type: 'session.page' | 'session.watch' | 'device.push.set' | 'device.notify.set' | 'device.state' | 'project.sessions.archived' | 'session.create' | 'project.files.search' | 'agents.usage' | 'session.diff' | 'session.pr.open' }> | Extract<HostCommand, { type: 'session.create' | 'agents.usage' }>, origin: object): Promise<unknown>
+  /** `session.diff`: the turn's files, or one file's patch; folder and checkpoints come from the session. Translated error if the turn has none. */
+  turnDiff?(sessionId: string, turnId: string, path?: string): Promise<RemoteTurnDiff | RemoteFilePatch>
+  /** `session.pr.open`: prepares the PR texts and sends the session's agent the prompt that opens it. Returns the PR title for the log. */
+  openPr?(sessionId: string, title: string, body: string, base: string, origin: object): Promise<void>
   pageItems(sessionId: string, before?: number, limit?: number): RemotePage
   /** Permission ceiling per project and send preference, for the snapshot; missing = no ceiling and 'steer'. */
   remoteExtras?(): Promise<{ permissionsMax: RemoteSnapshot['permissionsMax']; busySend: RemoteSnapshot['prefs']['busySend']; defaults?: RemoteSnapshot['defaults'] }>
@@ -571,7 +576,7 @@ export class RemoteGateway {
     let rid: string | undefined
     let command: RemoteCommand
     try {
-      const parsed = parseRemoteMessage(value, { invalid: t('Invalid request.'), notAllowed: t('This request is not available from the phone.'), attachments: t('Invalid images. Send up to 3 JPEG, PNG or WebP images, 1 MB each and 2 MB in total.') })
+      const parsed = parseRemoteMessage(value, { invalid: t('Invalid request.'), notAllowed: t('This request is not available from the phone.'), attachments: t('Invalid attachments. Send up to 3 images (JPEG, PNG or WebP) or PDFs, 1 MB each and 2 MB in total.') })
       rid = parsed.rid
       command = parsed.command
     } catch (error) {
@@ -765,6 +770,53 @@ export class RemoteGateway {
       case 'session.interrupt': {
         const result = await host.handle(command, conn)
         this.record(conn, 'interrupt', command.sessionId, t('Stopped'))
+        return result
+      }
+      case 'session.diff': {
+        if (!host.turnDiff) throw new Error(t('This request is not available from the phone.'))
+        return host.turnDiff(command.sessionId, command.turnId, command.path)
+      }
+      case 'session.pr.open': {
+        if (!host.openPr) throw new Error(t('This request is not available from the phone.'))
+        await host.openPr(command.sessionId, command.title, command.body, command.base, conn)
+        this.record(conn, 'pr', command.sessionId, t('Pull request: {title}', { title: command.title }))
+        return null
+      }
+      case 'servers.stop': {
+        const result = await host.handle(command, conn)
+        this.record(conn, 'server', null, t('Stopped the server with pid {pid}', { pid: command.pid }))
+        return result
+      }
+      case 'plan.approve':
+      case 'plan.choose':
+      case 'plan.stop': {
+        const what = command.type === 'plan.approve' ? t('Plan approved') : command.type === 'plan.stop' ? t('Plan stopped') : command.choice === 'continue' ? t('Plan continued') : command.choice === 'retry' ? t('Plan task retried') : command.choice === 'skip' ? t('Plan task skipped') : t('Plan stopped')
+        // Starting or resuming a plan starts its tasks with their own permission: a task with full access is the same as
+        // turning full access on from the phone, so it follows the same switch.
+        const starts = command.type === 'plan.approve' || (command.type === 'plan.choose' && command.choice !== 'stop')
+        if (starts && !this.options.access.allowFull) {
+          const plan = (await host.handle({ type: 'plan.get', planId: command.planId }, conn)) as PlanState | null
+          const pending = plan?.plan.tasks.filter((task) => {
+            const status = plan.runs.find((r) => r.taskId === task.id)?.status
+            return status !== 'completed' && status !== 'skipped'
+          })
+          if (pending?.some((task) => task.permission === 'full')) {
+            this.record(conn, 'plan', null, t('{detail} (blocked)', { detail: what }))
+            throw new Error(t('A task in this plan has full access, which cannot be turned on from the phone. Approve it on your Mac, or allow full access in Settings on your Mac.'))
+          }
+        }
+        const result = await host.handle(command, conn)
+        this.record(conn, 'plan', null, what)
+        return result
+      }
+      case 'session.handoff': {
+        const result = await host.handle(command, conn)
+        this.record(conn, 'handoff', command.sessionId, t('Handed off to {agent}', { agent: command.agent }))
+        return result
+      }
+      case 'session.limit.respond': {
+        const result = await host.handle(command, conn)
+        this.record(conn, 'handoff', command.sessionId, command.action === 'switch' ? (command.agent ? t('Continued with {agent}', { agent: command.agent }) : t('Continued with another agent')) : command.action === 'return' ? t('Went back to the first agent') : t('Plan limit card dismissed'))
         return result
       }
       case 'session.permission.set': {

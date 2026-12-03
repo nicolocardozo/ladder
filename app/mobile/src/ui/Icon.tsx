@@ -32,6 +32,14 @@ export type IconName =
   | 'user-off'
   | 'sparkle'
   | 'live'
+  | 'chart'
+  | 'server'
+  | 'branch'
+  | 'pull-request'
+  | 'list'
+  | 'handoff'
+  | 'more'
+  | 'paperclip'
 
 interface Props {
   name: IconName
@@ -46,6 +54,50 @@ export function Icon({ name, size = 20, color, strokeWidth = 1.75 }: Props) {
   switch (name) {
     case 'chevron-right':
       body = <Path d="M9 6l6 6-6 6" {...p} />
+      break
+    case 'chart':
+      body = <Path d="M4 20h16M7 16v-5M12 16V6M17 16v-8" {...p} />
+      break
+    case 'server':
+      body = (
+        <>
+          <Rect x="4" y="4.5" width="16" height="6.5" rx="2" {...p} />
+          <Rect x="4" y="13" width="16" height="6.5" rx="2" {...p} />
+          <Path d="M8 7.75h.01M8 16.25h.01" {...p} strokeWidth={2.5} />
+        </>
+      )
+      break
+    case 'branch':
+      body = (
+        <>
+          <Circle cx="7" cy="6" r="2" {...p} />
+          <Circle cx="7" cy="18" r="2" {...p} />
+          <Circle cx="17" cy="8" r="2" {...p} />
+          <Path d="M7 8v8M17 10c0 4-10 2-10 6" {...p} />
+        </>
+      )
+      break
+    case 'pull-request':
+      body = (
+        <>
+          <Circle cx="7" cy="6" r="2" {...p} />
+          <Circle cx="7" cy="18" r="2" {...p} />
+          <Circle cx="17" cy="18" r="2" {...p} />
+          <Path d="M7 8v8M17 16V9a3 3 0 00-3-3h-3M13 3.5L10.5 6 13 8.5" {...p} />
+        </>
+      )
+      break
+    case 'list':
+      body = <Path d="M9 6.5h11M9 12h11M9 17.5h11M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01" {...p} />
+      break
+    case 'handoff':
+      body = <Path d="M4 8h13M13.5 4.5L17 8l-3.5 3.5M20 16H7M10.5 12.5L7 16l3.5 3.5" {...p} />
+      break
+    case 'more':
+      body = <Path d="M6 12h.01M12 12h.01M18 12h.01" {...p} strokeWidth={3} />
+      break
+    case 'paperclip':
+      body = <Path d="M19 11.5l-7.1 7.1a4.5 4.5 0 01-6.4-6.4l7.6-7.6a3 3 0 014.2 4.2l-7.4 7.4a1.5 1.5 0 01-2.1-2.1l6.7-6.7" {...p} />
       break
     case 'chevron-left':
       body = <Path d="M15 6l-6 6 6 6" {...p} />

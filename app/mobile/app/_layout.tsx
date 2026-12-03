@@ -140,6 +140,12 @@ function Shell() {
           <Stack.Screen name="session/[id]" options={header} />
           {/* Plan limits opens from Settings and from the chat: root, so from the chat a second (tabs) isn't stacked and the back button returns there. */}
           <Stack.Screen name="limits" options={header} />
+          <Stack.Screen name="usage" options={header} />
+          <Stack.Screen name="diff" options={header} />
+          <Stack.Screen name="servers" options={header} />
+          <Stack.Screen name="session-actions" options={header} />
+          <Stack.Screen name="open-pr" options={header} />
+          <Stack.Screen name="plan" options={header} />
           <Stack.Screen name="sheet/request" options={({ route }) => sheet(c.surface, (route.params as { fit?: string } | undefined)?.fit === '1')} />
           <Stack.Screen name="sheet/permission" options={sheet(c.surface, true)} />
           <Stack.Screen name="sheet/mac" options={sheet(c.surface, true)} />

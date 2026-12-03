@@ -359,6 +359,31 @@ test('isRemoteCommandType and parseRemoteMessage', () => {
   assert.equal(parseRemoteMessage({ rid: 'x', command: { type: 'hello' } }, m).rid, 'x')
 })
 
+test('phone commands for usage, servers, git, plans, handoff, diff and PR: strict shapes', () => {
+  const m = { invalid: 'i', notAllowed: 'n' }
+  const parse = (command: Record<string, unknown>) => parseRemoteMessage({ rid: 'r', command }, m).command
+  assert.deepEqual(parse({ type: 'usage.report', range: '30d', extra: 1 }), { type: 'usage.report', range: '30d' })
+  assert.throws(() => parse({ type: 'usage.report', range: '1y' }), /i/)
+  assert.deepEqual(parse({ type: 'servers.stop', pid: 42 }), { type: 'servers.stop', pid: 42 })
+  assert.throws(() => parse({ type: 'servers.stop', pid: -1 }), /i/)
+  assert.throws(() => parse({ type: 'servers.stop', pid: 1.5 }), /i/)
+  assert.deepEqual(parse({ type: 'git.status', sessionId: 's1', root: '/etc' }), { type: 'git.status', sessionId: 's1' })
+  assert.deepEqual(parse({ type: 'plan.choose', planId: 'p', choice: 'retry', taskId: 't' }), { type: 'plan.choose', planId: 'p', choice: 'retry', taskId: 't' })
+  // Reassigning needs the agent picker of the Mac.
+  assert.throws(() => parse({ type: 'plan.choose', planId: 'p', choice: 'reassign' }), /i/)
+  assert.throws(() => parse({ type: 'plan.approve', planId: 'p', revision: 1, workspace: '/tmp' }), /i/)
+  assert.deepEqual(parse({ type: 'session.handoff', sessionId: 's1', agent: 'codex' }), { type: 'session.handoff', sessionId: 's1', agent: 'codex', model: null, effort: null, note: null })
+  assert.throws(() => parse({ type: 'session.handoff', sessionId: 's1', agent: 'codex', effort: 'turbo' }), /i/)
+  assert.throws(() => parse({ type: 'session.limit.respond', sessionId: 's1', itemId: 'x', action: 'delete' }), /i/)
+  assert.deepEqual(parse({ type: 'session.diff', sessionId: 's1', turnId: 't1', root: '/' }), { type: 'session.diff', sessionId: 's1', turnId: 't1' })
+  assert.deepEqual(parse({ type: 'session.diff', sessionId: 's1', turnId: 't1', path: 'src/a.ts' }), { type: 'session.diff', sessionId: 's1', turnId: 't1', path: 'src/a.ts', oldPath: null })
+  assert.throws(() => parse({ type: 'session.diff', sessionId: 's1', turnId: 't1', path: 'a\0b' }), /i/)
+  assert.deepEqual(parse({ type: 'session.pr.open', sessionId: 's1', title: 'Add x', body: '', base: 'main' }), { type: 'session.pr.open', sessionId: 's1', title: 'Add x', body: '', base: 'main' })
+  assert.throws(() => parse({ type: 'session.pr.open', sessionId: 's1', title: 'Add x', body: '', base: '--upload-pack=x' }), /i/)
+  assert.throws(() => parse({ type: 'session.pr.open', sessionId: 's1', title: '  ', body: '', base: 'main' }), /i/)
+  assert.throws(() => parse({ type: 'pr.prepare', sessionId: 's1' }), /n/)
+})
+
 /** Base64 of a fake image with the right magic number (and `size` bytes). */
 function img(mediaType: string, size = 64): string {
   const head: Record<string, number[]> = { 'image/jpeg': [0xff, 0xd8, 0xff, 0xe0], 'image/png': [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 'image/webp': [0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50] }
@@ -1326,7 +1351,7 @@ test('invalid attachments rejected before the host', async () => {
     const c = await connect({ env })
     const r = await c.call({ type: 'session.send', sessionId: 's1', text: 'a', attachments })
     assert.ok(r.kind === 'result' && !r.ok, JSON.stringify(attachments).slice(0, 60))
-    assert.match((r as { error: string }).error, /Invalid images/)
+    assert.match((r as { error: string }).error, /Invalid attachments/)
     // The gateway allows few simultaneous connections: this one closes.
     c.client.link.close()
     await c.flush()
@@ -1460,7 +1485,7 @@ test('limits apply before validation: invalid images consume the bucket and are 
   const c = await connect({ env })
   const badSend = () => c.call({ type: 'session.send', sessionId: 's1', text: 'a', attachments: [{ ...att(), mediaType: 'image/png' }, att(), att()] })
   // First burst of 6 images = 2 requests (invalid: "Invalid images" error), then the bucket is empty: "Too many images" without validating.
-  for (let i = 0; i < 2; i++) assert.match(((await badSend()) as { error: string }).error, /Invalid images/)
+  for (let i = 0; i < 2; i++) assert.match(((await badSend()) as { error: string }).error, /Invalid attachments/)
   const refused = await badSend()
   assert.match((refused as { error: string }).error, /Too many images/)
   await c.flush()
@@ -1550,4 +1575,41 @@ test('concurrent reads of the file list on a cold cache make only one', async ()
   const all = await Promise.all([1, 2, 3, 4].map((i) => c.call({ type: 'project.files.search', projectId: 'p1', query: String(i) })))
   assert.ok(all.every((r) => r.kind === 'result' && r.ok))
   assert.equal(reads, 1)
+})
+
+test('plan.approve / plan.choose: a pending task with full access is blocked while allowFull is off; stop always passes', async () => {
+  const entries: RemoteLogEntry[] = []
+  const fake = createHost()
+  const plan = {
+    plan: { tasks: [{ id: 'a', permission: 'edit' }, { id: 'b', permission: 'full' }] },
+    runs: [{ taskId: 'a', status: 'completed' }]
+  }
+  fake.host.handle = async (command, origin) => {
+    fake.calls.push({ command, origin })
+    return command.type === 'plan.get' ? plan : { ok: command.type }
+  }
+  const env = setup({ host: fake.host, log: entries })
+  env.access.allowFull = false
+  const c = await connect({ env })
+  for (const command of [
+    { type: 'plan.approve', planId: 'p', revision: 1, workspace: 'main' },
+    { type: 'plan.choose', planId: 'p', choice: 'continue' }
+  ]) {
+    const r = await c.call(command)
+    assert.ok(r.kind === 'result' && !r.ok)
+    assert.match((r as { error: string }).error, /full access/)
+  }
+  assert.deepEqual(fake.calls.map((x) => (x.command as { type: string }).type), ['plan.get', 'plan.get'])
+  assert.deepEqual(entries.map((e) => e.detail), ['Plan approved (blocked)', 'Plan continued (blocked)'])
+  const stop = await c.call({ type: 'plan.choose', planId: 'p', choice: 'stop' })
+  assert.ok(stop.kind === 'result' && stop.ok)
+  // Once the full-access task is done, nothing left needs it.
+  plan.runs.push({ taskId: 'b', status: 'completed' })
+  const ok = await c.call({ type: 'plan.choose', planId: 'p', choice: 'continue' })
+  assert.ok(ok.kind === 'result' && ok.ok)
+  env.access.allowFull = true
+  fake.calls.length = 0
+  const approved = await c.call({ type: 'plan.approve', planId: 'p', revision: 1, workspace: 'main' })
+  assert.ok(approved.kind === 'result' && approved.ok)
+  assert.deepEqual(fake.calls.map((x) => (x.command as { type: string }).type), ['plan.approve'])
 })

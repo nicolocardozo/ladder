@@ -13,6 +13,7 @@ import { useTheme } from '@/theme/theme'
 import { IconButton } from '@/ui/Button'
 import { Text } from '@/ui/Text'
 import { AssistantText, NoteRow, StoppedRow, TurnLine, UserBubble } from './rows'
+import { LimitCard, PlanCard } from './PlanCards'
 
 const EMPTY: ChatItem[] = []
 /** Beyond this distance from the bottom the arrow button appears and new content no longer shifts what you are reading. */
@@ -25,6 +26,11 @@ export function ChatList({ sessionId, onTurn, bottomInset }: { sessionId: string
   const items = useApp((s) => s.items[sessionId] ?? EMPTY)
   const loaded = useApp((s) => !!s.loaded[sessionId])
   const hasMore = useApp((s) => !!s.hasMore[sessionId])
+  // What the agent is doing right now ("Thinking…", the command it runs), as on the Mac under the last turn.
+  const live = useApp((s) => {
+    const session = s.sessions[sessionId]
+    return session && (session.run === 'running' || session.run === 'starting') ? (session.activity ?? t('Working…')) : null
+  })
   const ref = useRef<FlatList<ChatRow>>(null)
   const [away, setAway] = useState(false)
   const [loadingOlder, setLoadingOlder] = useState(false)
@@ -80,9 +86,13 @@ export function ChatList({ sessionId, onTurn, bottomInset }: { sessionId: string
           return <NoteRow row={item} />
         case 'stopped':
           return <StoppedRow row={item} />
+        case 'plan':
+          return <PlanCard planId={item.planId} />
+        case 'limit':
+          return <LimitCard sessionId={sessionId} item={item.item} />
       }
     },
-    [onTurn]
+    [onTurn, sessionId]
   )
 
   return (
@@ -105,7 +115,18 @@ export function ChatList({ sessionId, onTurn, bottomInset }: { sessionId: string
           keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
           onContentSizeChange={onContentSize}
-          ListHeaderComponent={<View style={{ height: 8 }} />}
+          ListHeaderComponent={
+            live ? (
+              <View accessibilityRole="text" accessibilityLiveRegion="polite" style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingTop: 6, paddingBottom: 10 }}>
+                <ActivityIndicator size="small" color={c.textMuted} />
+                <Text variant="caption" tone="muted" numberOfLines={1} style={{ flex: 1 }}>
+                  {live}
+                </Text>
+              </View>
+            ) : (
+              <View style={{ height: 8 }} />
+            )
+          }
           ListFooterComponent={loadingOlder ? <ActivityIndicator color={c.textMuted} style={{ padding: 16 }} /> : <View style={{ height: 12 }} />}
           ListEmptyComponent={
             <View style={{ transform: [{ scaleY: -1 }], padding: 32, alignItems: 'center' }}>

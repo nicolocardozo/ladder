@@ -112,12 +112,12 @@ export function Composer({ sessionId, request, onReview }: { sessionId: string; 
       if (!commandFits(body, files)) return setTooBig(true)
       setTooBig(false)
       setSending(true)
-      for (const f of files) rememberThumb(f.name, f.uri)
+      for (const f of files) if (f.mediaType !== 'application/pdf') rememberThumb(f.name, f.uri)
       const ok = await actions.send(
         sessionId,
         body,
         how,
-        files.map((f) => ({ name: f.name, mediaType: 'image/jpeg', data: f.base64 }))
+        files.map((f) => ({ name: f.name, mediaType: f.mediaType, data: f.base64 }))
       )
       setSending(false)
       if (ok) {
@@ -185,7 +185,10 @@ export function Composer({ sessionId, request, onReview }: { sessionId: string; 
             <Text variant="label" tone="waiting" style={{ flex: 1 }} numberOfLines={1}>
               {request.requestType === 'question' ? t('The agent has a question') : request.title}
             </Text>
-            <Button label={t('Review')} variant="primary" style={{ minHeight: 40, paddingHorizontal: 14 }} onPress={() => onReview(request.requestId)} />
+            <Button label={t('Review')} variant={request.requestType === 'question' ? 'primary' : undefined} style={{ minHeight: 40, paddingHorizontal: 14 }} onPress={() => onReview(request.requestId)} />
+            {request.requestType !== 'question' ? (
+              <Button label={t('Approve')} variant="primary" disabled={!online} style={{ minHeight: 40, paddingHorizontal: 14 }} onPress={() => void actions.approve(sessionId, request)} />
+            ) : null}
           </View>
           {sub ? <CodeBlock text={sub.text} lines={1} /> : null}
         </View>

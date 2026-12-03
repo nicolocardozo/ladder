@@ -57,8 +57,11 @@ import type {
   SlashCommand,
   TerminalInfo,
   WorktreeInfo,
-  BrowserAgentResult
+  BrowserAgentResult,
+  RemoteFilePatch,
+  RemoteTurnDiff
 } from '@shared/protocol'
+import { REMOTE_MAX_PATCH } from '@shared/protocol'
 import { tx, type Db, type ProjectRow, type SessionRow } from './db'
 import { plural, setLocale, t, translations } from '@shared/i18n'
 import { pageItems as pageItemsOf } from './remote/paging'
@@ -5872,6 +5875,30 @@ export class Host {
     if (!this.rows.has(sessionId)) return null
     const item = this.liveItems.get(sessionId)?.get(requestId) ?? this.loadItems(sessionId).find((i) => i.id === requestId)
     return item?.kind === 'request' ? { title: item.title, options: item.options.map((o) => ({ id: o.id, kind: o.kind })) } : null
+  }
+
+  /** `session.diff` from the phone: the turn's files, or the patch of one of them; never a folder or a file outside the turn. */
+  async turnDiff(sessionId: string, turnId: string, path?: string): Promise<RemoteTurnDiff | RemoteFilePatch> {
+    const row = this.mustRow(sessionId)
+    const root = this.mustCwd(row)
+    const result = await diffFiles(this.db, root, { kind: 'turn', sessionId, turnId })
+    if (!path) return { files: result.files, live: result.live }
+    const file = result.files.find((f) => f.path === path)
+    if (!file) throw new Error(t('This file is not part of the turn.'))
+    const patch = await diffFile(root, result.from, result.to, file.path, file.oldPath ?? null)
+    const tooLarge = patch.tooLarge || patch.patch.length > REMOTE_MAX_PATCH
+    return { path: patch.path, oldPath: patch.oldPath, patch: tooLarge ? '' : patch.patch, binary: patch.binary, tooLarge }
+  }
+
+  /** `session.pr.open` from the phone: same texts and prompt as "Create PR" on the Mac, sent to the session's agent. */
+  async openPr(sessionId: string, title: string, body: string, base: string, origin: object): Promise<void> {
+    const row = this.mustRow(sessionId)
+    if (row.mode === 'terminal') throw new Error(t('Open a chat session on this branch to have the agent open the PR.'))
+    const status = await this.gitStatus.read(this.mustCwd(row))
+    if (!status?.branch) throw new Error(t('The session is not on a branch.'))
+    if (status.branch === base) throw new Error(t('The session is on {base}: switch to a branch before opening a pull request.', { base }))
+    const { prompt } = (await this.handle({ type: 'pr.prepare', sessionId, projectId: row.project_id, branch: status.branch, base, title, body: body.trim() }, origin)) as { prompt: string }
+    await this.handle({ type: 'session.send', sessionId, text: prompt }, origin)
   }
 
   /** A page of chat for the remote client: see remote/paging.ts. */

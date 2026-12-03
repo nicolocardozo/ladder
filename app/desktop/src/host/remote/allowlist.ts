@@ -3,7 +3,8 @@ import { REMOTE_MAX_ATTACHMENTS } from '../../shared/protocol.ts'
 import { cleanAttachments } from './attachments.ts'
 import { FILE_SEARCH_MAX_QUERY } from './file-search.ts'
 import { cleanNotifyPrefs } from './push-policy.ts'
-import type { Effort, PermissionLevel, RemoteAllowedType, RemoteCommand, RemoteEvent, ToRemoteHost } from '../../shared/protocol.ts'
+import type { Effort, PermissionLevel, RemoteAllowedType, RemoteCommand, RemoteEvent, ToRemoteHost, UsageRange } from '../../shared/protocol.ts'
+import type { PlanChoice } from '../../shared/plan.ts'
 
 // `satisfies Record<…, true>` makes the typecheck fail if a type is added (or removed) in only one place:
 // missing key or extra key.
@@ -18,7 +19,19 @@ const HOST_COMMANDS = {
   'session.permission.set': true,
   'session.commands': true,
   'session.command': true,
-  'subagent.list': true
+  'subagent.list': true,
+  'usage.report': true,
+  'servers.list': true,
+  'servers.stop': true,
+  'git.status': true,
+  'text.pr': true,
+  'text.cancel': true,
+  'plan.get': true,
+  'plan.approve': true,
+  'plan.choose': true,
+  'plan.stop': true,
+  'session.handoff': true,
+  'session.limit.respond': true
 } satisfies Record<RemoteAllowedType, true>
 
 /** Commands specific to the remote channel, which do not go through Host.handle. */
@@ -31,7 +44,9 @@ const REMOTE_ONLY = {
   'project.sessions.archived': true,
   'session.create': true,
   'project.files.search': true,
-  'agents.usage': true
+  'agents.usage': true,
+  'session.diff': true,
+  'session.pr.open': true
 } satisfies Record<Exclude<RemoteCommand['type'], RemoteAllowedType>, true>
 
 /** Host events forwarded as-is; `snapshot` is not: it is rebuilt as RemoteSnapshot. */
@@ -47,7 +62,9 @@ const EVENTS = {
   'project.upsert': true,
   'project.removed': true,
   'projectGroups.changed': true,
-  'agent.status': true
+  'agent.status': true,
+  'plan.updated': true,
+  'servers.update': true
 } satisfies Record<Exclude<RemoteEvent['type'], 'snapshot'>, true>
 
 const PERMISSIONS = { plan: true, ask: true, edit: true, full: true } satisfies Record<PermissionLevel, true>
@@ -61,6 +78,15 @@ const MAX_PUSH_TOKEN = 512
 const EFFORTS = { low: true, medium: true, high: true, xhigh: true, max: true } satisfies Record<Effort, true>
 /** The only `session.create` keys accepted from the phone; anything else (worktree, command…) gets the request rejected. `attachments` are validated images. */
 const CREATE_KEYS = new Set(['type', 'projectId', 'agent', 'text', 'model', 'effort', 'permission', 'profileId', 'mode', 'attachments'])
+
+const USAGE_RANGES = { '24h': true, '7d': true, '30d': true, '90d': true } satisfies Record<UsageRange, true>
+/** Plan choices from the phone: reassigning a task needs the agent picker of the Mac. */
+const PLAN_CHOICES = { continue: true, retry: true, skip: true, stop: true } satisfies Record<Exclude<PlanChoice, 'reassign'>, true>
+const LIMIT_ACTIONS = { switch: true, return: true, dismiss: true }
+const MAX_PATH = 4096
+const MAX_NOTE = 4000
+const MAX_PR_TITLE = 300
+const MAX_PR_BODY = 20_000
 
 const has = (table: object, key: string): boolean => Object.prototype.hasOwnProperty.call(table, key)
 
@@ -217,6 +243,56 @@ export function parseRemoteMessage(value: unknown, messages: { invalid: string; 
     }
     case 'device.state':
       return ok(typeof command.foreground === 'boolean')
+    case 'usage.report':
+      return ok(isString(command.range) && has(USAGE_RANGES, command.range), { type: 'usage.report', range: command.range as UsageRange })
+    case 'servers.list':
+      return ok(true, { type: 'servers.list' })
+    case 'servers.stop':
+      return ok(Number.isInteger(command.pid) && (command.pid as number) > 0, { type: 'servers.stop', pid: command.pid as number })
+    case 'git.status':
+    case 'text.pr':
+    case 'text.cancel':
+      return ok(isId(command.sessionId), { type: command.type, sessionId: command.sessionId as string } as RemoteCommand)
+    case 'plan.get':
+    case 'plan.stop':
+      return ok(isId(command.planId), { type: command.type, planId: command.planId as string } as RemoteCommand)
+    case 'plan.approve':
+      return ok(isId(command.planId) && Number.isInteger(command.revision) && (command.workspace === 'main' || command.workspace === 'worktree'), { type: 'plan.approve', planId: command.planId as string, revision: command.revision as number, workspace: command.workspace as 'main' | 'worktree' })
+    case 'plan.choose': {
+      const valid = isId(command.planId) && isString(command.choice) && has(PLAN_CHOICES, command.choice) && (command.taskId === undefined || isId(command.taskId))
+      return ok(valid, valid ? ({ type: 'plan.choose', planId: command.planId, choice: command.choice, ...(command.taskId ? { taskId: command.taskId } : {}) } as RemoteCommand) : undefined)
+    }
+    case 'session.handoff': {
+      const valid =
+        isId(command.sessionId) &&
+        isId(command.agent) &&
+        (command.model == null || isId(command.model)) &&
+        (command.effort == null || (isString(command.effort) && has(EFFORTS, command.effort))) &&
+        (command.note == null || (isString(command.note) && command.note.length <= MAX_NOTE))
+      return ok(valid, valid ? ({ type: 'session.handoff', sessionId: command.sessionId, agent: command.agent, model: command.model ?? null, effort: command.effort ?? null, note: command.note ?? null } as RemoteCommand) : undefined)
+    }
+    case 'session.limit.respond': {
+      const valid = isId(command.sessionId) && isId(command.itemId) && isString(command.action) && has(LIMIT_ACTIONS, command.action) && (command.agent === undefined || isId(command.agent))
+      return ok(valid, valid ? ({ type: 'session.limit.respond', sessionId: command.sessionId, itemId: command.itemId, action: command.action, ...(command.agent ? { agent: command.agent } : {}) } as RemoteCommand) : undefined)
+    }
+    case 'session.diff': {
+      const path = (v: unknown) => isString(v) && v.length > 0 && v.length <= MAX_PATH && !v.includes('\0')
+      const valid = isId(command.sessionId) && isId(command.turnId) && (command.path === undefined || path(command.path)) && (command.oldPath == null || path(command.oldPath))
+      return ok(valid, valid ? ({ type: 'session.diff', sessionId: command.sessionId, turnId: command.turnId, ...(command.path ? { path: command.path, oldPath: command.oldPath ?? null } : {}) } as RemoteCommand) : undefined)
+    }
+    case 'session.pr.open': {
+      const valid =
+        isId(command.sessionId) &&
+        isString(command.title) &&
+        command.title.trim().length > 0 &&
+        command.title.length <= MAX_PR_TITLE &&
+        isString(command.body) &&
+        command.body.length <= MAX_PR_BODY &&
+        isString(command.base) &&
+        /^[^\s~^:?*[\\]{1,255}$/.test(command.base) &&
+        !command.base.startsWith('-')
+      return ok(valid, valid ? ({ type: 'session.pr.open', sessionId: command.sessionId, title: command.title, body: command.body, base: command.base } as RemoteCommand) : undefined)
+    }
     default:
       // session.read, session.interrupt, subagent.list: sessionId only.
       return ok(isId(command.sessionId))

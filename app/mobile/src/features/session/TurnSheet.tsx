@@ -1,8 +1,10 @@
 // Turn sheet: steps (tools, requests, intermediate texts) and changed files.
-import { View } from 'react-native'
+import { useRouter } from 'expo-router'
+import { Pressable, View } from 'react-native'
 import { plural, t } from '@shared/i18n'
-import type { ChatItem } from '@shared/protocol'
+import type { ChatItem, FileChange } from '@shared/protocol'
 import { duration } from '@/lib/format'
+import { nativeSheets, useSheets } from '@/lib/sheets'
 import type { TurnSummary } from '@/lib/turns'
 import { useTheme } from '@/theme/theme'
 import { RADIUS } from '@/theme/type'
@@ -65,8 +67,15 @@ function Step({ item }: { item: ChatItem }) {
 }
 
 /** Turn sheet content, the same in the native sheet (iOS) and in our own. */
-export function TurnContent({ turn }: { turn: TurnSummary }) {
+export function TurnContent({ sessionId, turn }: { sessionId: string; turn: TurnSummary }) {
   const { c } = useTheme()
+  const router = useRouter()
+  // The diff is a full screen: the sheet closes first, or it would stay on top of it.
+  const openFile = (f: FileChange) => {
+    if (nativeSheets()) router.back()
+    else useSheets.getState().close()
+    router.push({ pathname: '/diff', params: { sessionId, turnId: turn.turnId, path: f.path, ...(f.oldPath ? { oldPath: f.oldPath } : {}) } })
+  }
   return (
     <>
       <SheetTitle>{summaryText(turn)}</SheetTitle>
@@ -95,7 +104,13 @@ export function TurnContent({ turn }: { turn: TurnSummary }) {
               </Text>
               <View style={{ backgroundColor: c.codeBackground, borderRadius: RADIUS.md, paddingVertical: 4 }}>
                 {turn.files.map((f) => (
-                  <View key={f.path} style={{ flexDirection: 'row', gap: 10, alignItems: 'center', paddingHorizontal: 12, paddingVertical: 8 }}>
+                  <Pressable
+                    key={f.path}
+                    accessibilityRole="button"
+                    accessibilityHint={t('Shows the changes')}
+                    onPress={() => openFile(f)}
+                    style={({ pressed }) => ({ flexDirection: 'row', gap: 10, alignItems: 'center', paddingHorizontal: 12, paddingVertical: 10, opacity: pressed ? 0.6 : 1 })}
+                  >
                     <Text variant="code" numberOfLines={1} style={{ flex: 1, fontFamily: 'MonaspaceNeon-Regular' }}>
                       {f.path}
                     </Text>
@@ -105,7 +120,8 @@ export function TurnContent({ turn }: { turn: TurnSummary }) {
                     <Text variant="caption" tone="error">
                       −{f.removed}
                     </Text>
-                  </View>
+                    <Icon name="chevron-right" size={14} color={c.textMuted} />
+                  </Pressable>
                 ))}
               </View>
             </View>

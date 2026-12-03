@@ -1,5 +1,5 @@
 // Amber card of the "Waiting" list: request title, project and session, agent and model, command in mono (3 lines),
-// Deny and Approve. Questions and edits with preview are decided in the sheet.
+// Deny and Approve. Questions are answered in the sheet; edits with a preview offer Review next to Approve.
 import { View } from 'react-native'
 import { t } from '@shared/i18n'
 import type { SessionSummary } from '@shared/protocol'
@@ -54,8 +54,14 @@ export function RequestCard({ session, onReview, onOpenSession }: { session: Ses
           {t('+{n} more in this session', { n: extra })}
         </Text>
       ) : null}
-      {sheet ? (
+      {request.requestType === 'question' ? (
         <Button label={t('Review')} variant="primary" onPress={() => onReview(session.id, request.requestId)} />
+      ) : sheet ? (
+        // An edit with a preview: read it in the sheet, or approve right away when the command line is enough.
+        <View style={{ flexDirection: 'row', gap: 12 }}>
+          <Button label={t('Review')} grow onPress={() => onReview(session.id, request.requestId)} />
+          <Button label={t('Approve')} variant="primary" grow disabled={!online} onPress={() => void actions.approve(session.id, request)} />
+        </View>
       ) : (
         <View style={{ flexDirection: 'row', gap: 12 }}>
           <Button label={t('Deny')} grow disabled={!online} onPress={() => void actions.deny(session.id, request)} />

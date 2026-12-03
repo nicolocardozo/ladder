@@ -26,6 +26,7 @@ export default function Settings() {
   const language = usePrefs((s) => s.language)
   const mode = useApp((s) => s.mode)
   const macName = useApp((s) => s.macName)
+  const servers = useApp((s) => s.servers)
   const permission = usePush((s) => s.permission)
   const tokenFailed = usePush((s) => s.tokenFailed)
   // Limits row: the worst window among the subscriptions, with the warning sign if it is close to the limit.
@@ -49,8 +50,9 @@ export default function Settings() {
             value={worst ? worstText(worst) : ''}
             right={worstAlert ? <AlertGlyph limited={worstAlert.limited} size={18} /> : undefined}
             onPress={() => router.push('/limits')}
-            last
           />
+          <Row label={t('Usage')} value="" onPress={() => router.push('/usage')} />
+          <Row label={t('Local servers')} value={servers?.length ? String(servers.length) : ''} onPress={() => router.push('/servers')} last />
         </Group>
         {mode === 'remote' ? (
           <Group>

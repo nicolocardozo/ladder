@@ -3,6 +3,8 @@
 // in Node (scripts/e2e-host.ts), which puts it behind the host's real RemoteGateway. No React Native APIs or
 // aliases: type imports only, so it runs with `node` directly. Every action changes the local state and emits the same events as the Mac.
 import type { AgentId, AgentStatus, Attachment, ChatItem, SlashCommand, PermissionLevel, QueuedMessage, RemoteAgentStatus, RemoteCommand, RemoteEvent, RemotePage, RemoteSessionCreate, RemoteSnapshot, SessionSummary, SubagentInfo, UsageWindow } from '@shared/protocol'
+import type { PlanState } from '@shared/plan'
+import { DEMO_SERVERS, demoExtra, demoPlan } from './extras.ts'
 import { buildFixture, type Fixture } from './fixtures.ts'
 
 type RequestItem = Extract<ChatItem, { kind: 'request' }>
@@ -64,6 +66,8 @@ export class FakeHost {
   /** Simulated turns in progress per session (cancelled with Stop). */
   private running = new Map<string, number>()
   private runToken = 0
+  private readonly plans = new Map<string, PlanState>()
+  private readonly servers = structuredClone(DEMO_SERVERS)
 
   constructor(options: FakeHostOptions = {}) {
     this.fixture = options.fixture ?? buildFixture()
@@ -73,6 +77,7 @@ export class FakeHost {
       this.items.set(id, structuredClone(list))
       this.seqs.set(id, Math.max(0, ...list.map((i) => i.seq)))
     }
+    this.seedExtras()
     if (options.autoplay) {
       for (const s of this.sessions.values()) if (s.run === 'running') this.after(4_000 + Math.random() * 3_000, () => this.finishRunning(s.id))
     }
@@ -169,8 +174,41 @@ export class FakeHost {
         return null
       case 'subagent.list':
         return structuredClone(this.fixture.subagents[command.sessionId] ?? ([] as SubagentInfo[]))
-      default:
+      case 'plan.approve':
+      case 'plan.choose':
+      case 'plan.stop': {
+        const plan = this.plans.get(command.planId)
+        if (!plan) throw new Error('Plan not found.')
+        if (command.type === 'plan.stop' || (command.type === 'plan.choose' && command.choice === 'stop')) return this.planUpdated(plan, { status: 'stopped', pause: null, endedAt: Date.now() })
+        return this.planUpdated(plan, { status: 'running', pause: null, approvedAt: plan.approvedAt ?? Date.now() })
+      }
+      case 'session.handoff': {
+        const s = this.need(command.sessionId)
+        this.push(s.id, 'system', 'notice', { tone: 'info', text: `Handed off to ${command.agent}. The work continues in a linked session.` })
+        return null
+      }
+      case 'session.limit.respond': {
+        const list = this.items.get(command.sessionId) ?? []
+        const item = list.find((i) => i.id === command.itemId && i.kind === 'limit')
+        if (!item || item.kind !== 'limit') throw new Error('Not available.')
+        Object.assign(item, { state: command.action === 'switch' ? 'switched' : command.action === 'return' ? 'returned' : 'dismissed' })
+        this.update(command.sessionId, item)
+        return null
+      }
+      case 'session.pr.open': {
+        const s = this.need(command.sessionId)
+        return this.send(s.id, `Push this branch and open a pull request into ${command.base} titled "${command.title}".`, 'queue')
+      }
+      case 'servers.stop': {
+        const result = demoExtra(command, { session: (id) => this.need(id), items: (id) => this.items.get(id), plans: this.plans, servers: this.servers })
+        this.emit({ type: 'servers.update', servers: structuredClone(this.servers) })
+        return result
+      }
+      default: {
+        const extra = demoExtra(command, { session: (id) => this.need(id), items: (id) => this.items.get(id), plans: this.plans, servers: this.servers })
+        if (extra !== undefined) return extra
         throw new Error('Not available.')
+      }
     }
   }
 
@@ -185,6 +223,26 @@ export class FakeHost {
   }
 
   // ── State ──
+
+  /** A running plan in "Dark mode tokens" and a plan-limit card in "Bump dependencies": the cards the phone shows. */
+  private seedExtras(): void {
+    const plan = this.sessions.get('s4') && this.items.get('s4') ? demoPlan('s4', 'p-web') : null
+    if (plan) {
+      this.plans.set(plan.id, plan)
+      const seq = this.nextSeq('s4')
+      this.items.get('s4')!.push({ id: 's4-plan', turnId: 'system', seq, at: plan.createdAt, kind: 'plan', planId: plan.id } as ChatItem)
+    }
+    if (this.sessions.get('s7') && this.items.get('s7')) {
+      const seq = this.nextSeq('s7')
+      this.items.get('s7')!.push({ id: 's7-limit', turnId: 'system', seq, at: Date.now() - 30 * 60_000, kind: 'limit', phase: 'reached', agent: 'claude-code', window: '5-hour limit', resetsAt: Math.round(Date.now() / 1000) + 2 * 3600, target: 'codex', state: 'proposed', peerSessionId: null, automatic: false, error: null } as ChatItem)
+    }
+  }
+
+  private planUpdated(plan: PlanState, patch: Partial<PlanState>): null {
+    Object.assign(plan, patch, { revision: plan.revision + 1, updatedAt: Date.now() })
+    this.emit({ type: 'plan.updated', plan: structuredClone(plan) })
+    return null
+  }
 
   private need(id: string): SessionSummary {
     const s = this.sessions.get(id)

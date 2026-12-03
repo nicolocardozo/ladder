@@ -14,7 +14,8 @@ export type SheetSpec =
   | { kind: 'permission'; sessionId: string }
   | { kind: 'switch'; sessionId: string }
   | { kind: 'turn'; sessionId: string; turn: TurnSummary }
-  | { kind: 'new-session' }
+  /** `projectId`: start in that project (the "+" on a project row); otherwise the project in view, if any. */
+  | { kind: 'new-session'; projectId?: string }
   | { kind: 'mac' }
 
 interface SheetsState {
@@ -45,7 +46,7 @@ function projectInView(): string | null {
 }
 
 export function openSheet(router: Router, spec: SheetSpec): void {
-  if (spec.kind === 'new-session') useSheets.setState({ newSessionProject: projectInView() })
+  if (spec.kind === 'new-session') useSheets.setState({ newSessionProject: spec.projectId ?? projectInView() })
   if (!nativeSheets()) {
     useSheets.setState({ current: spec, turn: spec.kind === 'turn' ? spec.turn : null })
     return

@@ -2173,6 +2173,18 @@ export type RemoteAllowedType =
   | 'session.commands'
   | 'session.command'
   | 'subagent.list'
+  | 'usage.report'
+  | 'servers.list'
+  | 'servers.stop'
+  | 'git.status'
+  | 'text.pr'
+  | 'text.cancel'
+  | 'plan.get'
+  | 'plan.approve'
+  | 'plan.choose'
+  | 'plan.stop'
+  | 'session.handoff'
+  | 'session.limit.respond'
 
 /**
  * Remote client commands. Compared with the window:
@@ -2263,6 +2275,37 @@ export type RemoteCommand =
    * value read (host cache) without touching the provider. The value also arrives with `agent.status`.
    */
   | { type: 'agents.usage'; agent: AgentId; profileId?: string }
+  /**
+   * Files changed by one turn of a session (`path` absent, answers RemoteTurnDiff) or the unified diff of one of them
+   * (`path` given, answers RemoteFilePatch). The folder and the checkpoints are the session's own: the phone never names a path
+   * on the Mac, only a file inside the turn's list. Patches over REMOTE_MAX_PATCH characters come back as `tooLarge`.
+   */
+  | { type: 'session.diff'; sessionId: string; turnId: string; path?: string; oldPath?: string | null }
+  /**
+   * Opens a pull request from the session's branch, like "Create PR" on the Mac: the host writes title and description to
+   * temporary files and sends the session's agent the prompt that pushes the branch and opens the PR. Answers null.
+   * `base`: the branch to merge into (from `text.pr`). In the action log (`pr`): "Pull request: <title>".
+   */
+  | { type: 'session.pr.open'; sessionId: string; title: string; body: string; base: string }
+
+/** Answer of `session.diff` without `path`: the turn's files, without the folder on the Mac. */
+export interface RemoteTurnDiff {
+  files: FileChange[]
+  /** The "after" side is the current state of the files (the turn is still running). */
+  live: boolean
+}
+
+/** Answer of `session.diff` with `path`: the unified diff only (no full texts, to keep the message small). */
+export interface RemoteFilePatch {
+  path: string
+  oldPath: string | null
+  patch: string
+  binary: boolean
+  tooLarge: boolean
+}
+
+/** Longest unified diff sent to the phone, in characters. */
+export const REMOTE_MAX_PATCH = 200_000
 
 /** `session.create` command from the phone; see RemoteCommand. */
 export interface RemoteSessionCreate {
@@ -2411,6 +2454,8 @@ export type RemoteEvent =
           | 'project.removed'
           | 'projectGroups.changed'
           | 'agent.status'
+          | 'plan.updated'
+          | 'servers.update'
       }
     >
 
@@ -2443,7 +2488,7 @@ export const REMOTE_MAX_ATTACH_COMMAND = 3 * 1024 * 1024
 export const REMOTE_MAX_ATTACHMENTS = 3
 export const REMOTE_MAX_ATTACHMENT_BYTES = 1024 * 1024
 export const REMOTE_MAX_ATTACHMENTS_TOTAL = 2 * 1024 * 1024
-export const REMOTE_ATTACHMENT_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const
+export const REMOTE_ATTACHMENT_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'] as const
 /** Maximum results of `project.files.search`. */
 export const REMOTE_FILE_SEARCH_MAX = 50
 
@@ -2453,7 +2498,7 @@ export const REMOTE_FILE_SEARCH_MAX = 50
 // The relay (app/relay, on Cloudflare) forwards encrypted bytes between Mac and phone; the format of its messages is in shared/remote/relay-protocol.ts.
 
 /** Ladder's default relay, used when HostPrefs.remote.relayUrl is null. Placeholder: the real address is confirmed before release. */
-export const REMOTE_DEFAULT_RELAY_URL = 'wss://relay.ladder.app'
+export const REMOTE_DEFAULT_RELAY_URL = 'wss://relay.itsladder.dev'
 
 /**
  * Why the Mac is not reachable, as far as the relay knows (it reaches the phone with the Mac's state).
@@ -2626,7 +2671,7 @@ export interface RemotePairStart {
 }
 
 /** Actions from the phone that end up in the log (visible on the Mac). */
-export type RemoteLogAction = 'respond' | 'send' | 'queue' | 'interrupt' | 'permission' | 'create'
+export type RemoteLogAction = 'respond' | 'send' | 'queue' | 'interrupt' | 'permission' | 'create' | 'server' | 'pr' | 'plan' | 'handoff'
 
 /**
  * An entry of the remote action log. `detail` is a short summary, already translated into the Mac's language at the time

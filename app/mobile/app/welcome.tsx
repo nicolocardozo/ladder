@@ -25,9 +25,9 @@ export default function Welcome() {
   return (
     <View style={{ flex: 1, backgroundColor: c.background }}>
       <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', paddingHorizontal: 28, paddingTop: insets.top + 24, paddingBottom: 24 }}>
-        {/* Centered column: still symbol (no animation: the intro at launch already gave the motion), title, text and the three points. */}
+        {/* Centered column: the symbol climbs in and keeps a slow glow, then title, text and the three points. */}
         <View style={{ alignItems: 'center' }}>
-          <Logo variant="mark" size={96} />
+          <Logo variant="mark" size={96} enter idle />
         </View>
         <Text variant="display" style={{ marginTop: 28, textAlign: 'center' }} accessibilityRole="header">
           {t('Ladder in your pocket')}

@@ -26,7 +26,16 @@ export function AttachmentStrip({ items, onRemove, disabled }: { items: Draft[];
     <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always" style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 10, paddingHorizontal: 12, paddingTop: 12, paddingBottom: 2 }}>
       {items.map((d, i) => (
         <View key={d.id} accessible accessibilityLabel={t('Photo {n} of {total}', { n: i + 1, total: items.length })} accessibilityState={{ busy: d.status === 'processing' }} style={{ width: THUMB, height: THUMB }}>
-          <Image source={{ uri: d.uri }} accessibilityIgnoresInvertColors style={{ width: THUMB, height: THUMB, borderRadius: RADIUS.lg, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border }} />
+          {d.mediaType === 'application/pdf' ? (
+            <View style={{ width: THUMB, height: THUMB, borderRadius: RADIUS.lg, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, alignItems: 'center', justifyContent: 'center', gap: 2, paddingHorizontal: 4 }}>
+              <Icon name="file" size={20} color={c.textMuted} />
+              <Text variant="caption" tone="muted" numberOfLines={1} style={{ fontSize: 10 }}>
+                {d.name}
+              </Text>
+            </View>
+          ) : (
+            <Image source={{ uri: d.uri }} accessibilityIgnoresInvertColors style={{ width: THUMB, height: THUMB, borderRadius: RADIUS.lg, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border }} />
+          )}
           {d.status === 'processing' ? (
             <View style={{ position: 'absolute', inset: 0, borderRadius: RADIUS.lg, alignItems: 'center', justifyContent: 'center', backgroundColor: alpha(c.background, 0.55) }}>
               <ActivityIndicator color={c.text} />
@@ -48,7 +57,7 @@ export function AttachmentStrip({ items, onRemove, disabled }: { items: Draft[];
   )
 }
 
-/** The composer's "+": on iOS the native menu (action sheet), on Android a sheet with three rows. */
+/** The composer's "+": on iOS the native menu (action sheet), on Android a sheet with the same rows. */
 export function AttachButton({ onPick, hasClipboardImage, disabled, full }: { onPick: (source: AttachSource) => void; hasClipboardImage: () => Promise<boolean>; disabled?: boolean; full?: boolean }) {
   const { c } = useTheme()
   const [open, setOpen] = useState(false)
@@ -56,8 +65,8 @@ export function AttachButton({ onPick, hasClipboardImage, disabled, full }: { on
   const press = async () => {
     const canPaste = await hasClipboardImage().catch(() => false)
     if (Platform.OS === 'ios') {
-      const options = [t('Take photo'), t('Photo library'), ...(canPaste ? [t('Paste image')] : []), t('Cancel')]
-      const sources: AttachSource[] = ['camera', 'library', ...(canPaste ? (['clipboard'] as const) : [])]
+      const options = [t('Take photo'), t('Photo library'), t('PDF from Files'), ...(canPaste ? [t('Paste image')] : []), t('Cancel')]
+      const sources: AttachSource[] = ['camera', 'library', 'file', ...(canPaste ? (['clipboard'] as const) : [])]
       ActionSheetIOS.showActionSheetWithOptions({ options, cancelButtonIndex: options.length - 1 }, (i) => {
         if (i < sources.length) onPick(sources[i])
       })
@@ -77,19 +86,20 @@ export function AttachButton({ onPick, hasClipboardImage, disabled, full }: { on
         onPress={() => void press()}
         disabled={disabled || full}
         accessibilityRole="button"
-        accessibilityLabel={t('Attach images')}
-        accessibilityHint={full ? t('You can attach up to {n} images.', { n: 3 }) : undefined}
+        accessibilityLabel={t('Attach files')}
+        accessibilityHint={full ? t('You can attach up to {n} files.', { n: 3 }) : undefined}
         accessibilityState={{ disabled: !!(disabled || full) }}
         style={({ pressed }) => ({ width: MIN_TOUCH, height: MIN_TOUCH, borderRadius: MIN_TOUCH / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? c.selection : c.surface, borderWidth: 1, borderColor: c.border, opacity: disabled || full ? 0.4 : 1 })}
       >
         <Icon name="plus" size={22} color={c.text} />
       </Pressable>
       {Platform.OS === 'android' ? (
-        <Sheet visible={open} onClose={() => setOpen(false)} title={t('Attach images')}>
+        <Sheet visible={open} onClose={() => setOpen(false)} title={t('Attach files')}>
           <View style={{ paddingBottom: 12 }}>
             <View style={{ marginHorizontal: 16, borderRadius: RADIUS.lg, backgroundColor: c.surface, overflow: 'hidden' }}>
               <Row label={t('Take photo')} right={<Icon name="camera" size={20} color={c.textMuted} />} onPress={() => choose('camera')} last={false} />
-              <Row label={t('Photo library')} right={<Icon name="image" size={20} color={c.textMuted} />} onPress={() => choose('library')} last={!paste} />
+              <Row label={t('Photo library')} right={<Icon name="image" size={20} color={c.textMuted} />} onPress={() => choose('library')} last={false} />
+              <Row label={t('PDF from Files')} right={<Icon name="file" size={20} color={c.textMuted} />} onPress={() => choose('file')} last={!paste} />
               {paste ? <Row label={t('Paste image')} right={<Icon name="clipboard" size={20} color={c.textMuted} />} onPress={() => choose('clipboard')} last /> : null}
             </View>
           </View>

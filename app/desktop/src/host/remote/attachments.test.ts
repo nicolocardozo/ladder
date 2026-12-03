@@ -10,6 +10,8 @@ test('base64Size and magic numbers', () => {
   assert.equal(magicMatches('image/jpeg', png), false)
   assert.equal(magicMatches('image/webp', Buffer.from('RIFF\0\0\0\0WEBPVP8 ')), true)
   assert.equal(magicMatches('image/webp', Buffer.from('RIFF\0\0\0\0WAVE')), false)
+  assert.equal(magicMatches('application/pdf', Buffer.from('%PDF-1.7\n')), true)
+  assert.equal(magicMatches('application/pdf', Buffer.from('<html>')), false)
 })
 
 test('sanitizeName: basename, control characters, 120 characters, fallback', () => {

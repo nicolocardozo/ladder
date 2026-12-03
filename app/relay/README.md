@@ -55,7 +55,7 @@ To try Ladder against it, start the desktop app with `LADDER_RELAY_URL=ws://127.
 1. Create a Cloudflare account and run `pnpm --filter @ladder/relay exec wrangler login`.
 2. From `app/relay`, run `pnpm exec wrangler deploy`. The deploy uses the account you logged in with; no account id or secret is stored in this repository.
 3. Optional: add a custom domain or route in `wrangler.toml` (`routes = [{ pattern = "relay.example.com", custom_domain = true }]`). Otherwise Wrangler prints a `*.workers.dev` address.
-4. Point Ladder at it: in Ladder's remote settings, set the relay URL to `wss://<your-worker>.workers.dev` (or your domain). Without a custom URL Ladder uses its default relay, `wss://relay.ladder.app` (a placeholder until the hosted relay is announced).
+4. Point Ladder at it: in Ladder's remote settings, set the relay URL to `wss://<your-worker>.workers.dev` (or your domain). Without a custom URL Ladder uses its default relay, `wss://relay.itsladder.dev`, which is this same Worker deployed with `pnpm exec wrangler deploy --domain relay.itsladder.dev`.
 
 The Durable Object uses SQLite-backed storage (`new_sqlite_classes` in `wrangler.toml`), which is the only kind the Workers Free plan supports.
 

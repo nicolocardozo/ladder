@@ -6,6 +6,7 @@ import type { ChatItem, FileChange, RunState } from '@shared/protocol'
 export type ToolItem = Extract<ChatItem, { kind: 'tool' }>
 export type RequestItem = Extract<ChatItem, { kind: 'request' }>
 export type TurnEndItem = Extract<ChatItem, { kind: 'turn-end' }>
+export type LimitRowItem = Extract<ChatItem, { kind: 'limit' }>
 
 export interface TurnCounts {
   edits: number
@@ -36,6 +37,8 @@ export type ChatRow =
   | { kind: 'turn'; key: string; turn: TurnSummary }
   | { kind: 'note'; key: string; tone: 'info' | 'error'; text: string; at: number }
   | { kind: 'stopped'; key: string; end: TurnEndItem }
+  | { kind: 'plan'; key: string; planId: string }
+  | { kind: 'limit'; key: string; item: LimitRowItem }
 
 export function countTools(items: ChatItem[]): TurnCounts {
   const c: TurnCounts = { edits: 0, commands: 0, reads: 0, searches: 0, other: 0 }
@@ -77,6 +80,8 @@ export function buildChatRows(items: ChatItem[], run: RunState = 'running'): Cha
     for (const item of list) if (item.kind === 'user') rows.push({ kind: 'user', key: item.id, item })
     for (const item of list) {
       if (item.kind === 'notice') rows.push({ kind: 'note', key: item.id, tone: item.tone, text: item.text, at: item.at })
+      else if (item.kind === 'plan') rows.push({ kind: 'plan', key: item.id, planId: item.planId })
+      else if (item.kind === 'limit') rows.push({ kind: 'limit', key: item.id, item })
       else if (item.kind === 'command') rows.push({ kind: 'note', key: item.id, tone: item.status === 'error' ? 'error' : 'info', text: `/${item.name}${item.args ? ` ${item.args}` : ''}${item.error ? `: ${item.error}` : ''}`, at: item.at })
     }
     const tools = list.filter((i): i is ToolItem => i.kind === 'tool')

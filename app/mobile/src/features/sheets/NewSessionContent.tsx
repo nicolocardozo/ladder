@@ -121,7 +121,7 @@ export function NewSessionContent({ onClose: onCloseRaw }: { onClose: () => void
   const project = projects.find((p) => p.id === values.projectId)
   const agentName = (agent: AgentId): string => agents.find((a) => a.agent === agent)?.name ?? agent
   const problem = messageError(text, att.ready.length)
-  const payload = att.ready.map((f) => ({ name: f.name, mediaType: 'image/jpeg', data: f.base64 }))
+  const payload = att.ready.map((f) => ({ name: f.name, mediaType: f.mediaType, data: f.base64 }))
   const command = createCommand(values, text, payload)
   const tooBig = !!command && !commandFits(text, att.ready)
   const canSend = online && !sending && !att.busy && !problem && !!command && !tooBig
@@ -137,7 +137,7 @@ export function NewSessionContent({ onClose: onCloseRaw }: { onClose: () => void
     if (!command || !canSend) return
     setSending(true)
     setError(null)
-    for (const f of att.ready) rememberThumb(f.name, f.uri)
+    for (const f of att.ready) if (f.mediaType !== 'application/pdf') rememberThumb(f.name, f.uri)
     // Sessions from before and send time: if the reply does not arrive (timeout, dropped connection) the session may exist anyway.
     const known = new Set(Object.keys(useApp.getState().sessions))
     const startedAt = Date.now()

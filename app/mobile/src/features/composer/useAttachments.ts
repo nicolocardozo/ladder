@@ -1,12 +1,16 @@
-// Composer attachments: take a photo, pick from the library or paste; each image is resized and compressed on the phone
-// (JPEG under the byte cap) before it is sent. State local to the composer: the thumbnails sit above the field.
+// Composer attachments: take a photo, pick from the library, paste, or pick a PDF from Files. Each image is resized and
+// compressed on the phone (JPEG under the byte cap) before it is sent; a PDF can't be shrunk, so it goes as it is or not at all.
+// State local to the composer: the thumbnails sit above the field.
 import * as Clipboard from 'expo-clipboard'
+import * as DocumentPicker from 'expo-document-picker'
+import { File } from 'expo-file-system'
 import * as ImageManipulator from 'expo-image-manipulator'
 import * as ImagePicker from 'expo-image-picker'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Linking } from 'react-native'
 import { t } from '@shared/i18n'
-import { attachmentName, encodeUnderLimit, fitSize, longEdgeFor, remainingSlots, MAX_ATTACHMENTS, type PickedAsset } from '@/lib/attachments'
+import { REMOTE_MAX_ATTACHMENT_BYTES, REMOTE_MAX_ATTACHMENTS_TOTAL } from '@shared/protocol'
+import { attachmentName, base64Bytes, encodeUnderLimit, fitSize, longEdgeFor, remainingSlots, MAX_ATTACHMENTS, type PickedAsset } from '@/lib/attachments'
 
 export interface Draft {
   id: string
@@ -16,9 +20,15 @@ export interface Draft {
   base64: string | null
   bytes: number
   status: 'processing' | 'ready'
+  /** Photos always leave as JPEG; documents keep their own type. */
+  mediaType: 'image/jpeg' | 'application/pdf'
 }
 
-export type AttachSource = 'camera' | 'library' | 'clipboard'
+export type AttachSource = 'camera' | 'library' | 'clipboard' | 'file'
+
+/** Base64 of "%PDF-": what the Mac checks too. */
+const PDF_MAGIC = 'JVBERi0'
+const mb = (bytes: number) => Math.round((bytes / (1024 * 1024)) * 10) / 10
 
 let counter = 0
 const nextId = (): string => `att-${Date.now().toString(36)}-${(counter++).toString(36)}`
@@ -47,6 +57,8 @@ export function useAttachments() {
   // The ids present (also inside async functions): the real count lives here, the state arrives later. An id is removed only once.
   const ids = useRef(new Set<string>())
   const alive = useRef(true)
+  // Sizes of what is already attached, also of items still being added (the state arrives later).
+  const sizes = useRef(new Map<string, number>())
   useEffect(() => () => void (alive.current = false), [])
 
   const patch = useCallback((id: string, next: Partial<Draft> | null) => {
@@ -60,14 +72,43 @@ export function useAttachments() {
       const id = nextId()
       ids.current.add(id)
       const name = attachmentName(asset.fileName, id.slice(-5))
-      setItems((list) => [...list, { id, name, uri: asset.uri, base64: null, bytes: 0, status: 'processing' }])
+      setItems((list) => [...list, { id, name, uri: asset.uri, base64: null, bytes: 0, status: 'processing', mediaType: 'image/jpeg' }])
       try {
         const done = await compress(asset.uri, { width: asset.width ?? 0, height: asset.height ?? 0, mimeType: asset.mimeType, fileName: asset.fileName })
+        sizes.current.set(id, done.bytes)
         patch(id, { uri: done.uri, base64: done.base64, bytes: done.bytes, status: 'ready' })
       } catch (e) {
         ids.current.delete(id)
         patch(id, null)
         if (alive.current) setError(e instanceof Error && e.message === 'too-big' ? t('That image is too large to send, even after shrinking it.') : t('Could not read that image.'))
+      }
+    },
+    [patch]
+  )
+
+  const addPdf = useCallback(
+    async (asset: DocumentPicker.DocumentPickerAsset) => {
+      if (ids.current.size >= MAX_ATTACHMENTS) return
+      const file = new File(asset.uri)
+      const size = asset.size ?? file.size
+      if (size > REMOTE_MAX_ATTACHMENT_BYTES) return setError(t('{name} is larger than {mb} MB, the most a PDF can be.', { name: asset.name, mb: mb(REMOTE_MAX_ATTACHMENT_BYTES) }))
+      const used = [...sizes.current.values()].reduce((a, b) => a + b, 0)
+      if (used + size > REMOTE_MAX_ATTACHMENTS_TOTAL) return setError(t('Attachments can be {mb} MB in all: {name} does not fit.', { name: asset.name, mb: mb(REMOTE_MAX_ATTACHMENTS_TOTAL) }))
+      const id = nextId()
+      ids.current.add(id)
+      sizes.current.set(id, size)
+      setItems((list) => [...list, { id, name: asset.name, uri: asset.uri, base64: null, bytes: size, status: 'processing', mediaType: 'application/pdf' }])
+      try {
+        const base64 = await file.base64()
+        if (!base64.startsWith(PDF_MAGIC)) throw new Error('not-pdf')
+        const bytes = base64Bytes(base64)
+        sizes.current.set(id, bytes)
+        patch(id, { base64, bytes, status: 'ready' })
+      } catch {
+        ids.current.delete(id)
+        sizes.current.delete(id)
+        patch(id, null)
+        if (alive.current) setError(t('Could not read {name} as a PDF.', { name: asset.name }))
       }
     },
     [patch]
@@ -84,12 +125,14 @@ export function useAttachments() {
 
   const remove = useCallback((id: string) => {
     ids.current.delete(id)
+    sizes.current.delete(id)
     setItems((list) => list.filter((d) => d.id !== id))
     setError(null)
   }, [])
 
   const clear = useCallback(() => {
     ids.current.clear()
+    sizes.current.clear()
     setItems([])
     setError(null)
   }, [])
@@ -98,7 +141,7 @@ export function useAttachments() {
     async (source: AttachSource) => {
       setError(null)
       const slots = remainingSlots(ids.current.size)
-      if (slots === 0) return setError(t('You can attach up to {n} images.', { n: MAX_ATTACHMENTS }))
+      if (slots === 0) return setError(t('You can attach up to {n} files.', { n: MAX_ATTACHMENTS }))
       try {
         if (source === 'camera') {
           let perm = await ImagePicker.getCameraPermissionsAsync()
@@ -118,6 +161,10 @@ export function useAttachments() {
             preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible
           })
           if (!res.canceled) await Promise.all(res.assets.slice(0, slots).map((a) => addAsset(a)))
+        } else if (source === 'file') {
+          // The document picker shows Files (iCloud Drive, On My iPhone, other apps' providers); only PDFs can be chosen.
+          const res = await DocumentPicker.getDocumentAsync({ type: 'application/pdf', multiple: slots > 1, copyToCacheDirectory: true })
+          if (!res.canceled) for (const a of res.assets.slice(0, slots)) await addPdf(a)
         } else {
           if (!(await Clipboard.hasImageAsync())) return setError(t('There is no image on the clipboard.'))
           const img = await Clipboard.getImageAsync({ format: 'png' })
@@ -126,10 +173,10 @@ export function useAttachments() {
           await addAsset({ uri: img.data, width: img.size.width, height: img.size.height, mimeType: 'image/png' })
         }
       } catch {
-        setError(t('Could not read that image.'))
+        setError(source === 'file' ? t('Could not open Files.') : t('Could not read that image.'))
       }
     },
-    [addAsset]
+    [addAsset, addPdf]
   )
 
   const ready = items.filter((d): d is Draft & { base64: string } => d.status === 'ready' && !!d.base64)

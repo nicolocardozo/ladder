@@ -1,4 +1,4 @@
-import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
+import { Stack, useFocusEffect, useCanGoBack, useLocalSearchParams, useRouter } from 'expo-router'
 import { useCallback, useEffect, useMemo } from 'react'
 import { Pressable, View, useWindowDimensions } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -39,6 +39,8 @@ export default function SessionScreen() {
   const model = useModelLabel(session?.agent ?? 'claude-code', session?.model ?? null)
   const router = useRouter()
   const { width } = useWindowDimensions()
+  // Opened from a notification or a link, the session is the first screen of its stack and has no back button.
+  const hasBack = useCanGoBack()
   const setTurn = useCallback((turn: TurnSummary) => openSheet(router, { kind: 'turn', sessionId: id, turn }), [router, id])
   const setReviewing = useCallback((requestId: string) => openSheet(router, { kind: 'request', sessionId: id, requestId }), [router, id])
   const openPermission = useCallback(() => openSheet(router, { kind: 'permission', sessionId: id }), [router, id])
@@ -118,8 +120,14 @@ export default function SessionScreen() {
       return { title: t('Session'), headerTitle: t('Session'), headerRight: () => null, unstable_headerRightItems: () => [] }
     }
     const stateColor = state === 'waiting' ? c.waiting : state === 'error' ? c.error : c.textMuted
+    // The title gets what the back button and the buttons on the right leave: the permission chip plus one slot for each
+    // round button (limit warning, follow, more). A fixed width would slide under the buttons when one is added.
+    const roundButtons = (usageLabel !== null ? 1 : 0) + (liveActivitySupported() ? 1 : 0) + 1
+    const titleWidth = width - (IOS ? 190 + 40 * roundButtons : 170 + 44 * roundButtons) + (hasBack ? 0 : IOS ? 50 : 56)
+    // A model name cut to one letter says nothing: when the title is narrow the line keeps the agent mark and the state.
+    const showModel = titleWidth >= 170
     const titleView = (
-      <Pressable onPress={openSwitch} accessibilityRole="button" accessibilityLabel={`${title}. ${t('Switch session')}`} hitSlop={6} style={{ maxWidth: width - (IOS ? 190 : 170), alignItems: IOS ? 'center' : 'flex-start' }}>
+      <Pressable onPress={openSwitch} accessibilityRole="button" accessibilityLabel={`${title}. ${t('Switch session')}`} hitSlop={6} style={{ maxWidth: titleWidth, alignItems: IOS ? 'center' : 'flex-start' }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
           <Text variant="title" numberOfLines={1} style={{ flexShrink: 1 }}>
             {title}
@@ -128,12 +136,16 @@ export default function SessionScreen() {
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
           <AgentMark agent={agent} size={12} />
-          <Text variant="caption" tone="muted" numberOfLines={1} style={{ flexShrink: 1 }}>
-            {model}
-          </Text>
-          <Text variant="caption" tone="muted">
-            ·
-          </Text>
+          {showModel ? (
+            <>
+              <Text variant="caption" tone="muted" numberOfLines={1} style={{ flexShrink: 1 }}>
+                {model}
+              </Text>
+              <Text variant="caption" tone="muted">
+                ·
+              </Text>
+            </>
+          ) : null}
           {state !== 'idle' ? <StateGlyph state={state} size={11} /> : null}
           <Text variant="caption" style={{ color: stateColor }} numberOfLines={1}>
             {state === 'idle' ? t('Idle') : stateLabel(state)}
@@ -159,6 +171,11 @@ export default function SessionScreen() {
         </Pressable>
       ) : null
     const followBtn = liveActivitySupported() ? <FollowButton sessionId={id} /> : null
+    const more = (
+      <Pressable onPress={() => router.push({ pathname: '/session-actions', params: { sessionId: id } })} accessibilityRole="button" accessibilityLabel={t('Session actions')} hitSlop={8} style={{ width: IOS ? 36 : 40, height: IOS ? 36 : 40, alignItems: 'center', justifyContent: 'center' }}>
+        <Icon name="more" size={20} color={c.text} />
+      </Pressable>
+    )
     return {
       title,
       headerLargeTitleEnabled: false,
@@ -167,17 +184,18 @@ export default function SessionScreen() {
       // The chat is an inverted list: the system doesn't apply the edge effect to it, so the header has a solid background (the buttons stay glass).
       headerTransparent: false,
       headerStyle: { backgroundColor: c.background },
-      unstable_headerRightItems: () => [...(warn ? [{ type: 'custom' as const, element: warn }] : []), ...(followBtn ? [{ type: 'custom' as const, element: followBtn }] : []), { type: 'custom' as const, element: chip }],
+      unstable_headerRightItems: () => [...(warn ? [{ type: 'custom' as const, element: warn }] : []), ...(followBtn ? [{ type: 'custom' as const, element: followBtn }] : []), { type: 'custom' as const, element: chip }, { type: 'custom' as const, element: more }],
       headerRight: () => (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
           {warn}
           {followBtn}
           {chip}
+          {more}
         </View>
       )
     }
     // `model` and `state` depend on session but rarely change; the rest of the session (activity, text) doesn't come in here.
-  }, [id, title, agent, permission, state, model, c, width, openSwitch, openPermission, openLimits, usageLabel, usageLimited])
+  }, [id, title, agent, permission, state, model, c, width, hasBack, router, openSwitch, openPermission, openLimits, usageLabel, usageLimited])
 
   if (!session) {
     return (

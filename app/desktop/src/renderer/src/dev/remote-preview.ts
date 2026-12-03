@@ -141,7 +141,7 @@ export function installRemotePreview(): void {
   registerPreviewHandler((command: HostCommand) => {
     switch (command.type) {
       case 'remote.status':
-        return { ok: true, data: { ...status, relayUrl: status.enabled ? prefsRelay() ?? 'wss://relay.ladder.app' : null } }
+        return { ok: true, data: { ...status, relayUrl: status.enabled ? prefsRelay() ?? 'wss://relay.itsladder.dev' : null } }
       case 'remote.pair.start': {
         if (!status.enabled) return { ok: false, error: 'Turn on “Access from your phone” in Settings first.' }
         const expiresAt = Date.now() + REMOTE_PAIRING_TTL_MS

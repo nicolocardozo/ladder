@@ -33,7 +33,7 @@ export function SheetHost() {
       {spec.kind === 'request' ? <RequestContent sessionId={spec.sessionId} requestId={spec.requestId} onClose={close} /> : null}
       {spec.kind === 'permission' ? <PermissionContent sessionId={spec.sessionId} onClose={close} /> : null}
       {spec.kind === 'switch' ? <SwitchContent sessionId={spec.sessionId} onClose={close} /> : null}
-      {spec.kind === 'turn' ? <TurnContent turn={spec.turn} /> : null}
+      {spec.kind === 'turn' ? <TurnContent sessionId={spec.sessionId} turn={spec.turn} /> : null}
       {spec.kind === 'mac' ? (
         <>
           <SheetTitle>{t('Your Mac')}</SheetTitle>

@@ -1,7 +1,8 @@
 // Mac data on the phone: projects, sessions, chats. Same style as the desktop (zustand), fed by the channel's events
 // (real or demo). Connection state and actions live in src/host.
 import { create } from 'zustand'
-import type { ChatItem, PermissionLevel, Project, ProjectGroupsState, RemoteAgentStatus, RemoteEvent, RemotePrefs, RemoteProfile, RemoteProjectDefaults, RemoteSnapshot, SessionSummary, SubagentInfo } from '@shared/protocol'
+import type { PlanState } from '@shared/plan'
+import type { ChatItem, LocalServer, PermissionLevel, Project, ProjectGroupsState, RemoteAgentStatus, RemoteEvent, RemotePrefs, RemoteProfile, RemoteProjectDefaults, RemoteSnapshot, SessionSummary, SubagentInfo } from '@shared/protocol'
 import { applyItemsEvent, mergeById, mergeSnapshotSessions } from '@/lib/items'
 import { runWorldReset } from '@/lib/world-reset'
 import type { ConnState } from '@/remote/client'
@@ -33,6 +34,12 @@ export interface AppState {
   /** The session's first page has arrived (the chat can be shown). */
   loaded: Record<string, boolean>
   subagents: Record<string, SubagentInfo[]>
+  /** Executable plans read from the Mac (plan.get and plan.updated), by id. */
+  plans: Record<string, PlanState>
+  /** Local servers on the Mac (servers.list and servers.update); null until read. */
+  servers: LocalServer[] | null
+  setPlan: (plan: PlanState) => void
+  setServers: (servers: LocalServer[]) => void
   setMode: (mode: Mode) => void
   setConn: (conn: ConnState) => void
   setMac: (name: string | null, theme?: string | null) => void
@@ -60,7 +67,9 @@ const empty = {
   items: {} as Record<string, ChatItem[]>,
   hasMore: {} as Record<string, boolean>,
   loaded: {} as Record<string, boolean>,
-  subagents: {} as Record<string, SubagentInfo[]>
+  subagents: {} as Record<string, SubagentInfo[]>,
+  plans: {} as Record<string, PlanState>,
+  servers: null as LocalServer[] | null
 }
 
 /** Part of the state that depends on a snapshot (on `hello` and as an event): vanished sessions = their in-memory chat is dropped. */
@@ -87,6 +96,8 @@ export const useApp = create<AppState>((set) => ({
   macTheme: null,
   hydrated: false,
   ...empty,
+  setPlan: (plan) => set((s) => ({ plans: { ...s.plans, [plan.id]: plan } })),
+  setServers: (servers) => set({ servers }),
   setMode: (mode) => set({ mode }),
   setConn: (conn) => set({ conn }),
   setMac: (macName, macTheme) => set((s) => ({ macName, macTheme: macTheme === undefined ? s.macTheme : macTheme })),
@@ -135,6 +146,10 @@ export const useApp = create<AppState>((set) => ({
           return { projects: s.projects.filter((p) => p.id !== event.projectId) }
         case 'projectGroups.changed':
           return { projectGroups: event.state }
+        case 'plan.updated':
+          return { plans: { ...s.plans, [event.plan.id]: event.plan } }
+        case 'servers.update':
+          return { servers: event.servers }
         case 'agent.status': {
           const rest = s.agents.filter((a) => !(a.agent === event.status.agent && a.profileId === event.status.profileId))
           return { agents: [...rest, event.status] }

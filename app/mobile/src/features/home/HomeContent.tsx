@@ -12,7 +12,7 @@ import { hasSignals, type Signals } from '@/lib/session-state'
 import { useApp } from '@/store/app'
 import { useDev } from '@/store/dev'
 import { usePrefs } from '@/store/prefs'
-import { alpha, useTheme } from '@/theme/theme'
+import { useTheme } from '@/theme/theme'
 import { RADIUS } from '@/theme/type'
 import { openSheet } from '@/lib/sheets'
 import { IconButton, MIN_TOUCH } from '@/ui/Button'
@@ -174,7 +174,7 @@ export function HomeContent({ docked }: { docked?: boolean }) {
             onPress={() => openInTabs(router, { pathname: '/project/[id]', params: { id: r.project.id } })}
             accessibilityRole="button"
             accessibilityLabel={`${r.project.name}`}
-            style={({ pressed }) => ({ minHeight: 52, marginHorizontal: 4, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 12, backgroundColor: pressed ? c.selection : 'transparent', opacity: item.dim ? 0.5 : 1 })}
+            style={({ pressed }) => ({ minHeight: 52, marginHorizontal: 4, paddingLeft: 16, paddingRight: 2, flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 12, backgroundColor: pressed ? c.selection : 'transparent', opacity: item.dim ? 0.5 : 1 })}
           >
             <Text variant="body" numberOfLines={1} style={{ flex: 1, fontFamily: 'MonaSans-Medium' }}>
               {r.project.name}
@@ -183,7 +183,8 @@ export function HomeContent({ docked }: { docked?: boolean }) {
             <Text variant="caption" tone="muted" style={{ minWidth: 44, textAlign: 'right' }}>
               {r.lastActivity ? relativeAge(r.lastActivity) : ''}
             </Text>
-            <Icon name="chevron-right" size={16} color={alpha(c.textMuted, 0.7)} />
+            {/* Starts a session in this project straight away; the rest of the row opens the project. */}
+            <IconButton icon="plus" size={18} color={c.textMuted} label={t('New session in {project}', { project: r.project.name })} onPress={() => openSheet(router, { kind: 'new-session', projectId: r.project.id })} />
           </Pressable>
         )
       }
