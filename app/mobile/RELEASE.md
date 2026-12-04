@@ -58,7 +58,7 @@ The `development` profile is a simulator build (no expo-dev-client: it did not c
 
 ## 6. App Store submission
 
-- Listing, keywords, URLs: `store/app-store.md`. Screenshots: `store/screenshots/ios` (iPhone 6.9", 1320x2868).
+- Listing, keywords, URLs: `store/app-store.md`. Screenshots: `store/screenshots/ios/en` and `store/screenshots/ios/it` (iPhone 6.9", 1320x2868, seven each, in upload order), taken from the demo.
 - **Privacy policy URL** https://itsladder.dev/privacy (deploy the website first: the page must be live). **App Privacy** answers are in `store/app-store.md` (push token as Device ID, App Functionality, not tracking).
 - **Age rating**: answers in the same file, expected 4+.
 - **App Review notes**: paste the notes from `store/app-store.md`. Main risk is 2.1 / 4.2.3 "needs another app": the demo mode on the first screen ("Try demo") is the answer. Not a remote desktop (4.2.7 does not apply: no screen mirroring).
@@ -68,7 +68,7 @@ The `development` profile is a simulator build (no expo-dev-client: it did not c
 
 ## 7. Google Play
 
-1. Create the app, fill the listing from `store/google-play.md`, Data safety, content rating, target audience (18+), App access (demo notes).
+1. Create the app, fill the listing from `store/google-play.md`, Data safety, content rating, target audience (18+), App access (demo notes). Graphics: icon `store/google-play/icon-512.png`, feature graphic `store/google-play/feature-graphic-en.png` (and `-it`), phone screenshots `store/screenshots/android/en` and `…/it` (1080x1920).
 2. `npx eas-cli submit -p android --profile production --latest` uploads to the **internal** track as draft. The first upload of a new app often has to be done by hand in the console (Play API requires an existing release).
 3. **Personal accounts created after 13 Nov 2023** (check yours): a **closed test with at least 12 testers opted in for 14 days** is required before applying for production access. Start it early: recruit testers, add them to a Google Group, run the closed track, then apply. Organisation accounts are exempt.
 4. **Direct APK** (outside Play): the `preview` Android profile gives an APK. Google's Android developer verification (rolling out 2026 for sideloaded apps; check the current dates and your region) requires a registered developer for APKs to install on certified devices, so it is not a way around Play long term.
