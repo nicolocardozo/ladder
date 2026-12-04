@@ -5,13 +5,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { plural, t } from '@shared/i18n'
 import { Composer } from '@/features/session/Composer'
 import { ChatList } from '@/features/session/ChatList'
-import { FollowButton } from '@/features/session/FollowButton'
 import { levelName } from '@/features/session/PermissionSheet'
 import { UsageBanner, useOpenLimits, useSessionUsageAlert } from '@/features/usage/SessionUsage'
 import { AlertGlyph } from '@/features/usage/UsageBits'
 import { actions } from '@/host/actions'
 import { canAct, follow } from '@/host/controller'
-import { liveActivitySupported, markOpened } from '@/host/live-activity'
+import { markOpened } from '@/host/live-activity'
 import { clearSessionNotifications } from '@/host/push'
 import { stateLabel } from '@/lib/format'
 import { sessionState } from '@/lib/session-state'
@@ -23,7 +22,6 @@ import { usePush } from '@/store/push'
 import { useApp } from '@/store/app'
 import { useTheme } from '@/theme/theme'
 import { AgentMark, useModelLabel } from '@/ui/AgentMark'
-import { Chip } from '@/ui/Button'
 import { Icon } from '@/ui/Icon'
 import { StateGlyph } from '@/ui/StateGlyph'
 import { KeyboardLift } from '@/ui/KeyboardLift'
@@ -120,14 +118,14 @@ export default function SessionScreen() {
       return { title: t('Session'), headerTitle: t('Session'), headerRight: () => null, unstable_headerRightItems: () => [] }
     }
     const stateColor = state === 'waiting' ? c.waiting : state === 'error' ? c.error : c.textMuted
-    // The title gets what the back button and the buttons on the right leave: the permission chip plus one slot for each
-    // round button (limit warning, follow, more). A fixed width would slide under the buttons when one is added.
-    const roundButtons = (usageLabel !== null ? 1 : 0) + (liveActivitySupported() ? 1 : 0) + 1
-    const titleWidth = width - (IOS ? 190 + 40 * roundButtons : 170 + 44 * roundButtons) + (hasBack ? 0 : IOS ? 50 : 56)
+    // The title gets what the back button and the buttons on the right leave: one slot for each round button (limit warning,
+    // more). A fixed width would slide under the buttons when one is added.
+    const roundButtons = (usageLabel !== null ? 1 : 0) + 1
+    const titleWidth = width - (IOS ? 120 + 40 * roundButtons : 96 + 44 * roundButtons) + (hasBack ? 0 : IOS ? 50 : 56)
     // A model name cut to one letter says nothing: when the title is narrow the line keeps the agent mark and the state.
     const showModel = titleWidth >= 170
     const titleView = (
-      <Pressable onPress={openSwitch} accessibilityRole="button" accessibilityLabel={`${title}. ${t('Switch session')}`} hitSlop={6} style={{ maxWidth: titleWidth, alignItems: IOS ? 'center' : 'flex-start' }}>
+      <Pressable onPress={openSwitch} accessibilityRole="button" accessibilityLabel={`${title}. ${t('Permission')}: ${levelName(permission)}. ${t('Switch session')}`} hitSlop={6} style={{ maxWidth: titleWidth, alignItems: IOS ? 'center' : 'flex-start' }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
           <Text variant="title" numberOfLines={1} style={{ flexShrink: 1 }}>
             {title}
@@ -146,6 +144,13 @@ export default function SessionScreen() {
               </Text>
             </>
           ) : null}
+          {/* The permission level is read here; it changes from the "…". Full access is the one to notice. */}
+          <Text variant="caption" style={{ color: permission === 'full' ? c.waiting : c.textMuted }} numberOfLines={1}>
+            {levelName(permission)}
+          </Text>
+          <Text variant="caption" tone="muted">
+            ·
+          </Text>
           {state !== 'idle' ? <StateGlyph state={state} size={11} /> : null}
           <Text variant="caption" style={{ color: stateColor }} numberOfLines={1}>
             {state === 'idle' ? t('Idle') : stateLabel(state)}
@@ -153,24 +158,12 @@ export default function SessionScreen() {
         </View>
       </Pressable>
     )
-    // The permission level is readable at a glance: icon and name ("Ask"). On iOS it sits in a glass capsule in the header.
-    const chip = IOS ? (
-      <Pressable onPress={openPermission} accessibilityRole="button" accessibilityLabel={`${t('Permission')}: ${levelName(permission)}`} hitSlop={6} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 6, height: 36 }}>
-        <Icon name="shield" size={16} color={c.text} />
-        <Text variant="label" style={{ color: c.text }}>
-          {levelName(permission)}
-        </Text>
-      </Pressable>
-    ) : (
-      <Chip label={levelName(permission)} icon="shield" onPress={openPermission} />
-    )
     const warn =
       usageLabel !== null ? (
         <Pressable onPress={openLimits} accessibilityRole="button" accessibilityLabel={`${usageLabel} ${t('Plan limits')}`} hitSlop={8} style={{ width: IOS ? 36 : 40, height: IOS ? 36 : 40, alignItems: 'center', justifyContent: 'center' }}>
           <AlertGlyph limited={!!usageLimited} size={20} />
         </Pressable>
       ) : null
-    const followBtn = liveActivitySupported() ? <FollowButton sessionId={id} /> : null
     const more = (
       <Pressable onPress={() => router.push({ pathname: '/session-actions', params: { sessionId: id } })} accessibilityRole="button" accessibilityLabel={t('Session actions')} hitSlop={8} style={{ width: IOS ? 36 : 40, height: IOS ? 36 : 40, alignItems: 'center', justifyContent: 'center' }}>
         <Icon name="more" size={20} color={c.text} />
@@ -184,18 +177,16 @@ export default function SessionScreen() {
       // The chat is an inverted list: the system doesn't apply the edge effect to it, so the header has a solid background (the buttons stay glass).
       headerTransparent: false,
       headerStyle: { backgroundColor: c.background },
-      unstable_headerRightItems: () => [...(warn ? [{ type: 'custom' as const, element: warn }] : []), ...(followBtn ? [{ type: 'custom' as const, element: followBtn }] : []), { type: 'custom' as const, element: chip }, { type: 'custom' as const, element: more }],
+      unstable_headerRightItems: () => [...(warn ? [{ type: 'custom' as const, element: warn }] : []), { type: 'custom' as const, element: more }],
       headerRight: () => (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
           {warn}
-          {followBtn}
-          {chip}
           {more}
         </View>
       )
     }
     // `model` and `state` depend on session but rarely change; the rest of the session (activity, text) doesn't come in here.
-  }, [id, title, agent, permission, state, model, c, width, hasBack, router, openSwitch, openPermission, openLimits, usageLabel, usageLimited])
+  }, [id, title, agent, permission, state, model, c, width, hasBack, router, openSwitch, openLimits, usageLabel, usageLimited])
 
   if (!session) {
     return (

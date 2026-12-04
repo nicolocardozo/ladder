@@ -1,5 +1,6 @@
 // Visual state of a session on the phone. Reduced rewrite of app/desktop/src/renderer/src/lib/session-state.ts:
 // the desktop also distinguishes sub-agent notices, here they become "running" or "unread". If one changes, check the other.
+// Unlike the desktop sidebar, an error stays "error" after it is seen: the Live Activity and the widget report it until the session runs again.
 import type { SessionSummary } from '@shared/protocol'
 
 /** Urgency order: from most to least urgent. */

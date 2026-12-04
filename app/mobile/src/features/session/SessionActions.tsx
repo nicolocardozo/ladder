@@ -1,19 +1,23 @@
-// Session actions, from the "…" in the session header: where the work stands on git (branch, changes, pull request) and
-// the hand-off to another agent. What changes the code (commit, push) stays the agent's job: here you only ask for it.
+// Session actions, from the "…" in the session header: the permission level and following on the Lock Screen, where the work
+// stands on git (branch, changes, pull request) and the hand-off to another agent. What changes the code (commit, push) stays
+// the agent's job: here you only ask for it.
 import { Stack, useRouter } from 'expo-router'
 import { useCallback, useEffect, useState } from 'react'
 import { Alert, Linking, RefreshControl, ScrollView, View } from 'react-native'
 import { plural, t } from '@shared/i18n'
 import type { AgentId, GitStatus, PrStatus } from '@shared/protocol'
 import { explain } from '@/host/actions'
+import { levelName } from '@/features/session/PermissionSheet'
+import { useFollow } from '@/features/session/useFollow'
 import { canAct, request } from '@/host/controller'
+import { openSheet } from '@/lib/sheets'
 import { useApp } from '@/store/app'
 import { useTheme } from '@/theme/theme'
 import { RADIUS } from '@/theme/type'
 import { AgentMark } from '@/ui/AgentMark'
 import { Button } from '@/ui/Button'
 import { Icon } from '@/ui/Icon'
-import { Group, Row } from '@/ui/List'
+import { Group, Row, ToggleRow } from '@/ui/List'
 import { Text } from '@/ui/Text'
 import { useToast } from '@/ui/toast'
 
@@ -77,6 +81,7 @@ export function SessionActionsScreen({ sessionId }: { sessionId: string }) {
   const [gitError, setGitError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [handing, setHanding] = useState<AgentId | null>(null)
+  const follow = useFollow(sessionId)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -134,6 +139,21 @@ export function SessionActionsScreen({ sessionId }: { sessionId: string }) {
         contentContainerStyle={{ paddingBottom: 40 }}
         refreshControl={<RefreshControl refreshing={loading && !!git} onRefresh={() => void load()} tintColor={c.textMuted} />}
       >
+        <Group>
+          <Row
+            label={t('Permission')}
+            value=""
+            right={
+              <Text variant="body" numberOfLines={1} style={{ color: session.permission === 'full' ? c.waiting : c.textMuted }}>
+                {levelName(session.permission)}
+              </Text>
+            }
+            onPress={() => openSheet(router, { kind: 'permission', sessionId })}
+            last={!follow}
+          />
+          {follow ? <ToggleRow label={t('Follow on Lock Screen')} value={follow.on} onChange={follow.toggle} last /> : null}
+        </Group>
+
         <Group title={t('Branch')} footer={gitError ?? undefined}>
           <View style={{ paddingHorizontal: 16, paddingVertical: 14, gap: 6 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
