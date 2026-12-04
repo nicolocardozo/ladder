@@ -6,8 +6,8 @@ Character limits are checked: name 30, subtitle 30, promotional text 170, keywor
 
 | Field | Value |
 |---|---|
-| App name (first choice) | `Ladder` (4) |
-| Fallback if taken | `Ladder Remote` (13) |
+| App name | `Ladder - Coding Agents` (22) |
+| Apple ID | 6843161767 |
 | Bundle ID | `dev.nicolocardozo.ladder.mobile` |
 | Primary category | Developer Tools |
 | Secondary category | Productivity |
@@ -18,7 +18,7 @@ Character limits are checked: name 30, subtitle 30, promotional text 170, keywor
 | Price | Free |
 | Copyright | 2026 Nicolo Cardozo |
 
-Name availability is unknown until you try to create the app record: names are unique across the App Store. If `Ladder` is taken, use `Ladder Remote` (the home screen label can stay `Ladder`; it comes from app.json `name`). Support URL points to the docs; replace it with a dedicated support page if you add one.
+`Ladder` alone was taken (names are unique across the App Store); the descriptor makes it unique and leaves room for platforms other than the Mac. The home screen label stays `Ladder`: it comes from app.json `name`. Support URL points to the docs; replace it with a dedicated support page if you add one.
 
 ## English (U.S.)
 
@@ -55,14 +55,14 @@ REQUIREMENTS
 Ladder for iPhone works with the Ladder app for macOS, which you can download at itsladder.dev. Turn on access from your phone in Ladder's settings, then scan the code with this app. To look around first, tap "Try demo" on the first screen: sample sessions and requests, no Mac needed.
 ```
 
-**Keywords** (95): `claude,codex,gemini,agent,coding,remote,approve,terminal,git,diff,developer,ai,cli,worktree,mac`
-(Do not repeat the app name or category words: they are indexed already.)
+**Keywords** (96): `remote,approve,permission,terminal,git,diff,developer,cli,worktree,llm,prompt,mac,ai,programming`
+(Do not repeat the app name or category words: they are indexed already. Other products' names (Claude, Codex, Gemini) stay out of the keywords: guideline 2.3.7 lists trademarked terms among keyword misuse. Naming them in the description, where they say what the app works with, is fine.)
 
 **What's new (1.0.0)**: `First release.`
 
 ## Italiano
 
-**Nome**: `Ladder` (o `Ladder Remote`)
+**Nome**: `Ladder - Coding Agents`
 
 **Sottotitolo** (28): `Gli agenti del Mac, in tasca`
 
@@ -94,10 +94,10 @@ GLI AGENTI RESTANO SUL TUO MAC
 È un telecomando, non un desktop remoto. Il codice, gli agenti e gli abbonamenti restano sul Mac; il telefono mostra le sessioni come dati strutturati e non esegue codice.
 
 REQUISITI
-Ladder per iPhone funziona con l'app Ladder per macOS, che scarichi da itsladder.dev. Attiva l'accesso dal telefono nelle impostazioni di Ladder, poi inquadra il codice con questa app. Per dare un'occhiata prima, tocca "Try demo" nella prima schermata: sessioni e richieste di esempio, senza Mac.
+Ladder per iPhone funziona con l'app Ladder per macOS, che scarichi da itsladder.dev. Attiva l'accesso dal telefono nelle impostazioni di Ladder, poi inquadra il codice con questa app. Per dare un'occhiata prima, tocca "Prova la demo" nella prima schermata: sessioni e richieste di esempio, senza Mac.
 ```
 
-**Parole chiave** (96): `claude,codex,gemini,agente,codice,remoto,approva,terminale,git,diff,sviluppo,ai,cli,worktree,mac`
+**Parole chiave** (96): `remoto,approva,permesso,terminale,git,diff,sviluppo,cli,worktree,llm,prompt,mac,agente,codice,ai`
 
 ## Age rating (questionnaire answers)
 
@@ -127,7 +127,7 @@ Sign-in required: **No** (there are no accounts).
 **Notes**
 
 ```
-Ladder Remote is a companion to the Ladder macOS app, which runs coding agents on the user's own Mac. The iPhone app is a remote control, not a remote desktop: it does not mirror or stream the Mac's screen. It shows agent sessions as structured data and lets the user approve or deny permission requests, answer questions, send messages and stop a session. All agent code runs on the user's Mac; the app downloads and executes no code.
+Ladder - Coding Agents is a companion to the Ladder macOS app, which runs coding agents on the user's own Mac. The iPhone app is a remote control, not a remote desktop: it does not mirror or stream the Mac's screen. It shows agent sessions as structured data and lets the user approve or deny permission requests, answer questions, send messages and stop a session. All agent code runs on the user's Mac; the app downloads and executes no code.
 
 There are no accounts or logins. The user pairs by scanning a QR code displayed by the Mac app. Traffic is end-to-end encrypted through a relay that cannot read it. Push notifications contain generic text only.
 

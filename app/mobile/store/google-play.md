@@ -5,7 +5,7 @@ Limits: title 30, short description 80, full description 4000.
 | Field | Value |
 |---|---|
 | Package | `dev.nicolocardozo.ladder.mobile` |
-| App name (title, 26) | `Ladder: Agents on your Mac` (fallback `Ladder Remote`) |
+| App name (title, 22) | `Ladder - Coding Agents` (same as the App Store) |
 | App or game | App |
 | Category | Tools (alternative: Productivity). Play has no "Developer Tools" category; Tools fits a remote control best |
 | Tags | Developer tools, Remote control, Productivity |

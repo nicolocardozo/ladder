@@ -45,8 +45,8 @@
   "submit": {
     "production": {
       "ios": {
-        "ascAppId": "TODO_APP_STORE_CONNECT_APP_ID",
-        "appleTeamId": "TODO_APPLE_TEAM_ID"
+        "ascAppId": "6843161767",
+        "appleTeamId": "6Y4FYYBR89"
       },
       "android": {
         "serviceAccountKeyPath": "TODO_PATH_TO_PLAY_SERVICE_ACCOUNT_JSON_OUTSIDE_THE_REPO",
