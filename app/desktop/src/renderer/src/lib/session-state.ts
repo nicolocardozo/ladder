@@ -21,9 +21,12 @@ export const isUnreadState = (state: SessionState) => state === 'unread' || stat
 /** The session is waiting for you: an agent request (run 'waiting') or a plan in review or paused (`planWaiting`, with `run` left as it really is). */
 export const needsYou = (session: Pick<SessionSummary, 'run' | 'planWaiting'>): boolean => session.run === 'waiting' || session.planWaiting === true
 
+/** An error not seen yet. Once the session is opened the error stays in the chat, and the row goes back to its quiet look. */
+export const unseenError = (session: Pick<SessionSummary, 'run' | 'unread'>): boolean => session.run === 'error' && session.unread
+
 export function sessionState(session: SessionSummary): SessionState {
   if (needsYou(session)) return 'waiting'
-  if (session.run === 'error') return 'error'
+  if (unseenError(session)) return 'error'
   if (session.run === 'running' || session.run === 'starting') return 'running'
   // While sub-agents are working the session waits for them: that counts more than the notice about those already finished.
   if (agentsRunning(session) > 0) return 'agents-running'
@@ -57,9 +60,9 @@ export function sidebarSessions(all: SessionSummary[], keep: (session: SessionSu
 /** After 3 days without activity and with nothing to read a session drops to "Done". */
 export const CONCLUDED_AFTER_MS = 3 * 24 * 60 * 60_000
 
-/** A session to read, idle because of an error, waiting or with a draft is never collected. */
+/** A session to read, waiting, with a draft or that ended in an error (even a seen one) is never collected. */
 export function isConcluded(session: SessionSummary, hasDraft: boolean, now = Date.now()): boolean {
-  return sessionState(session) === 'idle' && !hasDraft && now - Math.max(session.activityAt, session.createdAt) > CONCLUDED_AFTER_MS
+  return sessionState(session) === 'idle' && session.run !== 'error' && !hasDraft && now - Math.max(session.activityAt, session.createdAt) > CONCLUDED_AFTER_MS
 }
 
 export interface ProjectAttention {
@@ -74,7 +77,7 @@ export interface ProjectAttention {
 export function projectAttention(sessions: SessionSummary[]): ProjectAttention {
   const states = sessions.map(sessionState)
   const waiting = sessions.filter(needsYou).sort((a, b) => (a.waitingSince ?? 0) - (b.waitingSince ?? 0))
-  const errors = sessions.filter((s) => s.run === 'error')
+  const errors = sessions.filter(unseenError)
   const unread = sessions.filter((s) => isUnreadState(sessionState(s))).sort((a, b) => b.activityAt - a.activityAt)
   return {
     waiting: waiting.reduce((n, s) => n + Math.max(1, s.openRequests), 0),
@@ -98,7 +101,7 @@ export interface Note<Code extends string> {
 /** Short text for the session row: request, queue, error, PR, draft or age. */
 export function sessionNote(session: SessionSummary, hasDraft: boolean, now = Date.now()): Note<SessionNoteCode> {
   if (needsYou(session)) return { code: 'waiting', text: session.waitingLabel ?? t('Needs you') }
-  if (session.run === 'error') return { code: 'error', text: t('Error') }
+  if (unseenError(session)) return { code: 'error', text: t('Error') }
   const waiting = agentsRunning(session)
   if (waiting > 0) return { code: 'agents-running', text: plural(waiting, 'Waiting for 1 agent', 'Waiting for {n} agents') }
   const notice = agentsNotice(session)

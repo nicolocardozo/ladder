@@ -13,7 +13,7 @@ import { SessionGlyph } from '@/components/status'
 import { AgentMark, useAgentLine } from '@/components/agent-mark'
 import { useSessionProfileName } from '@/lib/profiles'
 import { request } from '@/lib/host-client'
-import { isUnreadState, needsYou, sessionState } from '@/lib/session-state'
+import { isUnreadState, needsYou, sessionState, unseenError } from '@/lib/session-state'
 import { cn } from '@/lib/utils'
 import { isLiveSession, useApp } from '@/store/app-store'
 import { Kbd } from '@/components/ui/kbd'
@@ -32,7 +32,7 @@ export function useInboxGroups(): InboxGroups {
     const live = Object.values(sessions).filter((s) => isLiveSession({ projects }, s) && !s.parent)
     return {
       waiting: live.filter(needsYou).sort((a, b) => (a.waitingSince ?? 0) - (b.waitingSince ?? 0)),
-      errors: live.filter((s) => s.run === 'error' && s.unread).sort((a, b) => b.activityAt - a.activityAt),
+      errors: live.filter(unseenError).sort((a, b) => b.activityAt - a.activityAt),
       unread: live.filter((s) => isUnreadState(sessionState(s))).sort((a, b) => b.activityAt - a.activityAt)
     }
   }, [sessions, projects])

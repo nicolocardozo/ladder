@@ -21,7 +21,8 @@ export function kindOf(entry: BranchMapEntry, session: SessionSummary | undefine
   if (session && !entry.mainCheckout) {
     const state = sessionState(session)
     if (state === 'waiting') return 'waiting'
-    if (state === 'error') return 'error'
+    // Unlike the sidebar, the map keeps a seen error: it shows the branch's health until the session runs again.
+    if (session.run === 'error') return 'error'
     if (state === 'running' || state === 'agents-running') return 'working'
     return 'idle'
   }

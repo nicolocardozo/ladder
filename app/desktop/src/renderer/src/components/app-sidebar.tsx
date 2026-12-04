@@ -33,7 +33,7 @@ import { NO_SECTION, startProjectDrag, startSectionDrag, useProjectDrag } from '
 import { layoutProjects, type ProjectLayout } from '@/lib/project-groups'
 import { NO_GROUP, pickClick, startGroupDrag, startSessionDrag, useGroupDrag, useSessionDrag, usePick } from '@/lib/session-drag'
 import { orderInGroup } from '@/lib/group-order'
-import { agentsRunning, isUnreadState, needsYou, noteTone, prNote, projectAttention, sessionNote, sessionState, sidebarSessions } from '@/lib/session-state'
+import { agentsRunning, isUnreadState, needsYou, noteTone, prNote, projectAttention, sessionNote, sessionState, sidebarSessions, unseenError } from '@/lib/session-state'
 import { SidebarResizer } from '@/components/sidebar-resizer'
 import { cn } from '@/lib/utils'
 import { installUpdate, useUpdate } from '@/lib/updates'
@@ -128,7 +128,7 @@ export function AppSidebar() {
   let unreadTotal = 0
   for (const list of byProject.values()) {
     waitingTotal += list.reduce((n, s) => n + (needsYou(s) ? Math.max(1, s.openRequests) : 0), 0)
-    unreadTotal += list.filter((s) => isUnreadState(sessionState(s)) || (s.run === 'error' && s.unread)).length
+    unreadTotal += list.filter((s) => isUnreadState(sessionState(s)) || unseenError(s)).length
   }
 
   /** A project with its sessions. `slot` is the line showing where a dragged project would land. */
