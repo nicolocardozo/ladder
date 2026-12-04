@@ -1,10 +1,20 @@
 import type { Href, useNavigationContainerRef, useRouter } from 'expo-router'
-import { CommonActions } from 'expo-router/react-navigation'
+import { CommonActions, type NavigationState } from 'expo-router/react-navigation'
 
 /** The root navigation container, registered by app/_layout.tsx. */
 let root: ReturnType<typeof useNavigationContainerRef> | null = null
 export const setRootNavigation = (ref: ReturnType<typeof useNavigationContainerRef> | null): void => {
   root = ref
+}
+
+/**
+ * The stack of app/_layout.tsx. expo-router wraps it in its own navigator (`__root`), which is the container's root: a reset
+ * sent to the container without a target reaches that one, which knows no `(tabs)`, and nobody handles it.
+ */
+function appStack() {
+  const state = root?.getRootState()
+  const nested = state?.routes.find((route) => route.name === '__root')?.state ?? state
+  return nested?.key && nested.routeNames ? (nested as NavigationState) : null
 }
 
 /** Root routes that `resetTo` can rebuild by itself: everything else goes through router. */
@@ -17,8 +27,12 @@ const ROOT_ROUTE: Record<string, string> = { '/': '(tabs)', '/welcome': 'welcome
  */
 export function resetTo(router: ReturnType<typeof useRouter>, href: Href): void {
   const name = typeof href === 'string' ? ROOT_ROUTE[href] : undefined
-  if (root && name) {
-    root.dispatch(CommonActions.reset({ index: 0, routes: [{ name }] }))
+  const stack = name ? appStack() : null
+  if (root && name && stack?.routeNames.includes(name)) {
+    // The router only accepts a complete state (`stale: false`, same key and route names): a partial one is ignored with a warning.
+    // The new route gets its key from the router.
+    const next = { ...stack, index: 0, routes: [{ name }], preloadedRoutes: [], stale: false } as unknown as NavigationState
+    root.dispatch({ ...CommonActions.reset(next), target: stack.key })
     return
   }
   if (router.canDismiss()) router.dismissAll()

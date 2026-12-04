@@ -35,7 +35,8 @@ export default function TabsLayout() {
       <NativeTabs.Trigger name="(waiting)">
         <NativeTabs.Trigger.Label>{t('Requests')}</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf={{ default: 'hourglass', selected: 'hourglass' }} md="hourglass_empty" renderingMode="template" />
-        <NativeTabs.Trigger.Badge hidden={waiting === 0}>{String(waiting)}</NativeTabs.Trigger.Badge>
+        {/* expo-router shows any text it is given, even with `hidden`: at zero the badge gets no text at all. */}
+        <NativeTabs.Trigger.Badge hidden={waiting === 0}>{waiting > 0 ? String(waiting) : undefined}</NativeTabs.Trigger.Badge>
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="(settings)">
         <NativeTabs.Trigger.Label>{t('Settings')}</NativeTabs.Trigger.Label>

@@ -469,7 +469,7 @@ registerCatalog('it', {
   'Connected to {mac}': 'Collegato a {mac}',
   'Your projects and sessions are on this phone now. The agents keep running on your Mac.': 'Progetti e sessioni ora sono anche su questo telefono. Gli agenti continuano a lavorare sul Mac.',
   'Your sessions show up here as they start. The agents keep running on your Mac.': 'Le sessioni compaiono qui appena partono. Gli agenti continuano a lavorare sul Mac.',
-  'When an agent needs you or finishes. Messages and code stay in the encrypted channel.': 'Quando un agente ha bisogno di te o finisce. Messaggi e codice restano nel canale cifrato.',
+  'When an agent needs you or finishes.': 'Quando un agente ti aspetta o finisce.',
   '{n}B': '{n} Mld',
   '{n}M': '{n} Mln',
   '{n}K': '{n} mila',

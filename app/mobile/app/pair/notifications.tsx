@@ -43,12 +43,17 @@ export default function Connected() {
   const start = async () => {
     if (busy) return
     setBusy(true)
-    if (notify) {
-      const answered = requestPermission().catch(() => undefined)
-      await Promise.race([answered, new Promise((resolve) => setTimeout(resolve, PERMISSION_WAIT_MS))])
+    try {
+      if (notify) {
+        const answered = requestPermission().catch(() => undefined)
+        await Promise.race([answered, new Promise((resolve) => setTimeout(resolve, PERMISSION_WAIT_MS))])
+      }
+      reset()
+      resetTo(router, '/')
+    } finally {
+      // Normally the screen is gone by now; if navigation failed the button must not stay spinning.
+      setBusy(false)
     }
-    reset()
-    resetTo(router, '/')
   }
 
   return (
@@ -70,16 +75,13 @@ export default function Connected() {
           </Text>
         </View>
         <View style={{ borderRadius: RADIUS.xl, backgroundColor: c.surface, padding: 16, flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-          <View style={{ width: 40, height: 40, borderRadius: RADIUS.md, backgroundColor: c.background, alignItems: 'center', justifyContent: 'center' }}>
-            <Icon name="bell" size={20} color={c.accent} />
-          </View>
           <View style={{ flex: 1, gap: 2 }}>
             <Text variant="body">{t('Notifications')}</Text>
             <Text variant="caption" tone="muted">
-              {t('When an agent needs you or finishes. Messages and code stay in the encrypted channel.')}
+              {t('When an agent needs you or finishes.')}
             </Text>
           </View>
-          <Switch value={notify} onValueChange={setNotify} disabled={busy} trackColor={{ true: c.accent, false: c.controlBorder }} thumbColor={c.onAccent} accessibilityLabel={t('Notifications')} />
+          <Switch style={{ alignSelf: 'center' }} value={notify} onValueChange={setNotify} disabled={busy} trackColor={{ true: c.accent, false: c.controlBorder }} thumbColor={c.onAccent} accessibilityLabel={t('Notifications')} />
         </View>
       </View>
     </PairShell>
