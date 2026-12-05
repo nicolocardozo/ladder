@@ -12,7 +12,6 @@
       "bundleIdentifier": "dev.nicolocardozo.ladder.mobile",
       "supportsTablet": false,
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": true,
         "NSCameraUsageDescription": "Ladder uses the camera to scan the pairing code shown on your Mac and to take photos to send to your agent.",
         "UIViewControllerBasedStatusBarAppearance": false
       },

@@ -133,7 +133,7 @@ There are no accounts or logins. The user pairs by scanning a QR code displayed 
 
 Because review requires a paired Mac, please use the built-in demo mode: on the first screen tap "Try demo". It shows sample sessions, a pending permission request and a question, and every action (approve, deny, answer, send, stop) works locally with no network or Mac. To leave the demo, open Settings and tap "Exit demo". The camera is requested only when tapping "Pair with your Mac", to scan the pairing QR code.
 
-The app uses its own end-to-end encryption (standard algorithms: X25519, ChaCha20-Poly1305, SHA-256, Ed25519) and declares ITSAppUsesNonExemptEncryption = YES.
+The app uses its own end-to-end encryption (standard algorithms: X25519, ChaCha20-Poly1305, SHA-256, Ed25519) and is not available in France; the export compliance questions are answered in App Store Connect.
 
 A screen recording of a real pairing with a Mac is attached. The Mac app can be downloaded at https://itsladder.dev (free) if you want to test a real pairing.
 ```
