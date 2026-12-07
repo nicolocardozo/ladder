@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { Pressable, Switch, View } from 'react-native'
 import { useTheme } from '@/theme/theme'
 import { RADIUS } from '@/theme/type'
-import { MIN_TOUCH } from './Button'
+import { MIN_TOUCH, ROW_PRESS_DELAY } from './Button'
 import { Icon } from './Icon'
 import { Text } from './Text'
 
@@ -36,6 +36,7 @@ export function Row({ label, value, onPress, right, last, destructive, selected,
   return (
     <>
       <Pressable
+        unstable_pressDelay={ROW_PRESS_DELAY}
         onPress={onPress}
         disabled={!onPress || disabled}
         accessibilityRole={onPress ? 'button' : 'text'}

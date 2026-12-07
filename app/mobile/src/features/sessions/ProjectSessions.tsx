@@ -9,7 +9,7 @@ import { request } from '@/host/controller'
 import { groupProjectSessions } from '@/lib/home-model'
 import { openSession } from '@/lib/nav'
 import { useToast } from '@/ui/toast'
-import { Button } from '@/ui/Button'
+import { Button, ROW_PRESS_DELAY } from '@/ui/Button'
 import { Icon } from '@/ui/Icon'
 import { useTheme } from '@/theme/theme'
 import { useApp } from '@/store/app'
@@ -121,6 +121,7 @@ export function ArchivedSection({ projectId }: { projectId: string }) {
   return (
     <View style={{ marginTop: 8 }}>
       <Pressable
+        unstable_pressDelay={ROW_PRESS_DELAY}
         onPress={toggle}
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}

@@ -1,6 +1,7 @@
 // Visual state of a session on the phone. Reduced rewrite of app/desktop/src/renderer/src/lib/session-state.ts:
 // the desktop also distinguishes sub-agent notices, here they become "running" or "unread". If one changes, check the other.
-// Unlike the desktop sidebar, an error stays "error" after it is seen: the Live Activity and the widget report it until the session runs again.
+// As on the desktop, an error counts only until it is seen: opening the session (or "Mark all as read") turns the row quiet,
+// the error stays in the chat. The Live Activity keeps reporting it until the session runs again (see livePhase).
 import type { SessionSummary } from '@shared/protocol'
 
 /** Urgency order: from most to least urgent. */
@@ -10,7 +11,7 @@ export const URGENCY: Record<SessionState, number> = { waiting: 0, error: 1, run
 
 export function sessionState(s: SessionSummary): SessionState {
   if (s.run === 'waiting') return 'waiting'
-  if (s.run === 'error') return 'error'
+  if (s.run === 'error' && s.unread) return 'error'
   if (s.run === 'running' || s.run === 'starting') return 'running'
   if ((s.subagentCounts?.running ?? 0) > 0) return 'running'
   const notice = s.agentsNotice

@@ -8,6 +8,7 @@ import { sessionState } from '@/lib/session-state'
 import { useApp } from '@/store/app'
 import { useTheme } from '@/theme/theme'
 import { AgentMark, useModelLabel } from '@/ui/AgentMark'
+import { ROW_PRESS_DELAY } from '@/ui/Button'
 import { StateGlyph } from '@/ui/StateGlyph'
 import { Text } from '@/ui/Text'
 
@@ -22,6 +23,7 @@ export const SessionRow = memo(function SessionRow({ session, showProject, onPre
   const age = relativeAge(state === 'waiting' && session.waitingSince ? session.waitingSince : session.activityAt)
   return (
     <Pressable
+      unstable_pressDelay={ROW_PRESS_DELAY}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={`${session.title}. ${stateLabel(state)}. ${age}`}

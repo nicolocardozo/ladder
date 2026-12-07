@@ -72,6 +72,8 @@ export function currentTurn(items: ChatItem[] | undefined): { steps: number; sta
 
 /** "Live" phase of a session (working, waiting, error) or 'idle' if it has nothing to show. */
 export function livePhase(session: SessionSummary): 'running' | 'waiting' | 'error' | 'idle' {
+  // A seen error is quiet in the list, but a followed session still ends its activity on the error.
+  if (session.run === 'error') return 'error'
   const state = sessionState(session)
   return state === 'running' || state === 'waiting' || state === 'error' ? state : 'idle'
 }

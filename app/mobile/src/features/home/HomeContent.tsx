@@ -15,7 +15,7 @@ import { usePrefs } from '@/store/prefs'
 import { useTheme } from '@/theme/theme'
 import { RADIUS } from '@/theme/type'
 import { openSheet } from '@/lib/sheets'
-import { IconButton, MIN_TOUCH } from '@/ui/Button'
+import { IconButton, MIN_TOUCH, ROW_PRESS_DELAY } from '@/ui/Button'
 import { ConnectionPill } from '@/ui/ConnectionPill'
 import { Icon } from '@/ui/Icon'
 import { SignalGlyph } from '@/ui/StateGlyph'
@@ -144,6 +144,7 @@ export function HomeContent({ docked }: { docked?: boolean }) {
         const s = item.section
         return (
           <Pressable
+            unstable_pressDelay={ROW_PRESS_DELAY}
             onPress={() => setCollapsed(s.id, s.expanded)}
             accessibilityRole="button"
             accessibilityState={{ expanded: s.expanded }}
@@ -171,6 +172,7 @@ export function HomeContent({ docked }: { docked?: boolean }) {
         const r = item.row
         return (
           <Pressable
+            unstable_pressDelay={ROW_PRESS_DELAY}
             onPress={() => openInTabs(router, { pathname: '/project/[id]', params: { id: r.project.id } })}
             accessibilityRole="button"
             accessibilityLabel={`${r.project.name}`}

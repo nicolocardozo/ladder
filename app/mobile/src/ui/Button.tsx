@@ -5,6 +5,8 @@ import { Icon, type IconName } from './Icon'
 import { Text } from './Text'
 
 export const MIN_TOUCH = Platform.OS === 'android' ? TOUCH.android : TOUCH.ios
+/** Delay before a list row shows its pressed color: a finger that starts a scroll cancels the press before it lights up, as in native lists. */
+export const ROW_PRESS_DELAY = 130
 
 interface ButtonProps extends Omit<PressableProps, 'style' | 'children'> {
   label: string
