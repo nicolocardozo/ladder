@@ -1,6 +1,7 @@
 // Terminal panel at the bottom or right (⌃`): the terminals of the session you are in (its setup, services, the agent's
 // commands, the shells opened from it) plus the project's own, in tabs. Those of the other sessions stay alive and are
-// one click away in the "N in other sessions" menu. They stay alive when you switch project or close the panel; they close only with the ×.
+// one click away in the "N in other sessions" menu. They stay alive when you switch project or close the panel; they close
+// only on request: the ×, a tab's menu or that menu.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { ChevronDown, ChevronRight, Layers, PanelBottom, PanelRight, Play, Plus, RotateCcw, SquareTerminal, X } from 'lucide-react'
@@ -9,7 +10,7 @@ import { request, send } from '@/lib/host-client'
 import { disposeTerminal, focusNextTerminal } from '@/lib/terminal-registry'
 import { cn } from '@/lib/utils'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { DEFAULT_TERMINAL_HEIGHT, DEFAULT_TERMINAL_WIDTH, useApp } from '@/store/app-store'
 import { TerminalView } from './terminal-view'
 import { t } from '@shared/i18n'
@@ -76,7 +77,9 @@ export function TerminalPanel({ projectId, sessionId, cwd, composerKey }: Termin
   const panel = useApp((s) => s.ui[projectId]?.terminal)
   const setPanel = useApp((s) => s.setTerminalPanel)
   const { here: terminals, elsewhere } = useSessionTerminals(usePanelTerminals(projectId), sessionId)
-  const elsewhereCount = elsewhere.reduce((n, group) => n + group.terminals.length, 0)
+  const elsewhereIds = elsewhere.flatMap((group) => group.terminals.map((terminal) => terminal.id))
+  const elsewhereCount = elsewhereIds.length
+  const elsewhereFinished = elsewhere.flatMap((group) => group.terminals.filter((terminal) => terminal.state !== 'running').map((terminal) => terminal.id))
   const height = panel?.height ?? DEFAULT_TERMINAL_HEIGHT
   const width = panel?.width ?? DEFAULT_TERMINAL_WIDTH
   const right = panel?.side === 'right'
@@ -201,6 +204,9 @@ export function TerminalPanel({ projectId, sessionId, cwd, composerKey }: Termin
                   <ContextMenuItem disabled={toRight.length === 0} onClick={() => closeMany(toRight)}>
                     {t('Close to the right')}
                   </ContextMenuItem>
+                  {elsewhereCount > 0 && (
+                    <ContextMenuItem onClick={() => elsewhereIds.forEach(closeTerminal)}>{t('Close terminals of other sessions ({n})', { n: elsewhereCount })}</ContextMenuItem>
+                  )}
                   <ContextMenuSeparator />
                   <ContextMenuItem variant="destructive" onClick={() => closeMany(terminals.map((other) => other.id))}>
                     {t('Close all')}
@@ -229,6 +235,16 @@ export function TerminalPanel({ projectId, sessionId, cwd, composerKey }: Termin
               {t('{n} in other sessions', { n: elsewhereCount })}
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-auto max-w-80 min-w-56">
+              {/* The actions come first: the list can be long. */}
+              {elsewhereFinished.length > 0 && elsewhereFinished.length < elsewhereCount && (
+                <DropdownMenuItem onClick={() => elsewhereFinished.forEach(closeTerminal)} className="text-sm">
+                  {t('Close finished ({n})', { n: elsewhereFinished.length })}
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuItem variant="destructive" onClick={() => elsewhereIds.forEach(closeTerminal)} className="text-sm">
+                {t('Close all ({n})', { n: elsewhereCount })}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
               {elsewhere.map((group) => (
                 <DropdownMenuGroup key={group.sessionId}>
                   <DropdownMenuLabel className="truncate">{group.title}</DropdownMenuLabel>
