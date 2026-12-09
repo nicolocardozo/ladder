@@ -38,6 +38,12 @@ The contract between host and renderer is `src/shared/protocol.ts`: change it on
 ## Release
 
 Only when the user asks.
+
+Version numbers, until 1.0.0:
+- `0.x.Y` (raise Y): fixes and small refinements.
+- `0.X.0` (raise X, Y back to 0): a new feature the user notices, or a change that breaks something. A host-phone protocol change that an already installed phone app can't follow is always a new X.
+- `1.0.0`: the phone app in both stores, a host-relay-phone protocol stable enough not to break installed versions, and auto-updates and data migrations reliable for a few releases.
+
 1. Version in `app/desktop/package.json`, commit.
 2. The maintainer runs `pnpm --filter @ladder/desktop release:mac`: build, signing and notarization for arm64 and x64. `--arch=arm64|x64` and `--dmg-only` only serve to redo a failed build: publishing needs both architectures.
 3. From `app/desktop`: `node scripts/publish-release.mjs` publishes the DMG, zip and `latest-mac.yml` to `nicolocardozo/ladder-releases`.
