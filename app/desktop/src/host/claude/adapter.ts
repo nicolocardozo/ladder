@@ -16,6 +16,8 @@ import { localeTag, t } from '@shared/i18n'
 import type { AgentStatus, Attachment, Effort, PermissionLevel, Question, RequestOption, RequestResponse, SlashCommand, ToolKind, UsageWindow } from '@shared/protocol'
 import { agentInstructions, attachmentsAsFiles, BROWSER_MCP_NAME, isSavedAttachment, LADDER_MCP_NAME, ladderDetail } from '../agents/common'
 import type { SubagentUpdate } from '../subagents'
+import type { ToolAppSource, ToolImage } from '../tool-media'
+import { appCsp, mediaLinks } from '../tool-media-links'
 import { readOnlyHooks } from './read-only'
 import { claudeAccountLabel, claudeEnv, claudeModels, claudeUsage, readClaudeDefaults } from './environment'
 
@@ -34,6 +36,10 @@ export interface ToolUpdate {
   detail: string | null
   status: 'running' | 'done' | 'error' | 'denied'
   output: string | null
+  /** Image blocks of the result (a picture read, an MCP tool's image): the host saves them for the chat. */
+  images?: ToolImage[]
+  /** Links to pictures or videos in an MCP tool's output: the host downloads them for the chat. */
+  links?: string[]
 }
 
 export interface UserRequest {
@@ -90,6 +96,8 @@ export interface AdapterEvents {
   init(info: { externalId: string; model: string | null; effort?: Effort | null }): void
   assistant(id: string, text: string, streaming: boolean): void
   tool(update: ToolUpdate): void
+  /** The MCP tool declared an MCP Apps view: its page, read from the server, and what the view starts from. */
+  toolApp?(id: string, app: ToolAppSource): void
   activity(text: string | null): void
   request(request: UserRequest, signal: AbortSignal): Promise<RequestResponse>
   turnEnd(result: TurnResult): void
@@ -256,6 +264,20 @@ export function describeTool(name: string, input: Block, cwd: string): Pick<Tool
   }
 }
 
+/** Base64 image blocks of a tool result. */
+function toolResultImages(content: unknown): ToolImage[] {
+  if (!Array.isArray(content)) return []
+  const out: ToolImage[] = []
+  for (const part of content as Block[]) {
+    const source = part?.type === 'image' && part.source && typeof part.source === 'object' ? (part.source as Block) : null
+    if (source?.type === 'base64' && typeof source.data === 'string' && typeof source.media_type === 'string') out.push({ mime: source.media_type, data: source.data })
+  }
+  return out
+}
+
+/** Tool name as the CLI exposes it: `mcp__<server>__<tool>`, with the server's name reduced to letters, digits, `_` and `-`. */
+const mcpToolName = (server: string, tool: string): string => (tool.startsWith('mcp__') ? tool : `mcp__${server.replace(/[^a-zA-Z0-9_-]/g, '_')}__${tool}`)
+
 function toolResultText(content: unknown): string | null {
   if (typeof content === 'string') return content
   if (Array.isArray(content)) {
@@ -282,6 +304,11 @@ export class ClaudeSession {
   private contextSeq = 0
   private abort = new AbortController()
   private toolInputs = new Map<string, { name: string; input: Block }>()
+  /** MCP tools with an MCP Apps view (`ui://` resource), from mcpServerStatus: full tool name → server and resource. null: never read. */
+  private appTools: Map<string, { server: string; uri: string } | null> | null = null
+  private appToolsAt = 0
+  /** The status read in flight: tools that finish together share it. */
+  private appToolsLoading: Promise<void> | null = null
   /** Streaming text blocks: block index → item id. */
   private streamBlocks = new Map<number, string>()
   /** Text blocks open in the stream and not yet closed by the complete message, in order. */
@@ -944,6 +971,7 @@ export class ClaudeSession {
 
   private handleToolResults(message: Block, parent: string | null = null, toolUseResult: unknown = null): void {
     const content = Array.isArray(message?.content) ? (message.content as Block[]) : []
+    const results = content.filter((block) => block.type === 'tool_result').length
     for (const block of content) {
       if (block.type !== 'tool_result') continue
       const id = String(block.tool_use_id)
@@ -973,15 +1001,74 @@ export class ClaudeSession {
       const text = toolResultText(block.content)
       const described = describeTool(known.name, known.input, this.options.cwd)
       const denied = this.deniedTools.has(id)
+      const ok = !denied && !block.is_error
+      const mcp = known.name.startsWith('mcp__')
+      const images = ok ? toolResultImages(block.content) : []
+      // Ladder's own servers (browser, sessions) carry page text and links nobody asked to fetch.
+      const own = known.name.startsWith(`mcp__${BROWSER_MCP_NAME}__`) || known.name.startsWith(`mcp__${LADDER_MCP_NAME}__`)
+      const links = ok && mcp && !own && text ? mediaLinks(text) : []
       this.events.tool({
         id,
         name: known.name,
         ...described,
         status: denied ? 'denied' : block.is_error ? 'error' : 'done',
-        output: text ? text.slice(0, OUTPUT_LIMIT) : null
+        output: text ? text.slice(0, OUTPUT_LIMIT) : null,
+        ...(images.length ? { images } : {}),
+        ...(links.length ? { links } : {})
       })
+      // tool_use_result belongs to the message: with several results in one message it can't be told whose it is.
+      if (ok && mcp && !own) void this.loadApp(id, known.name, known.input, block.content, results === 1 ? toolUseResult : null)
     }
     if (!parent) this.events.activity(t('Thinking…'))
+  }
+
+  /** Server and `ui://` resource of the MCP tool's view, if it declares one. The list is reread when a tool is missing, at most once a minute. */
+  private async appFor(tool: string): Promise<{ server: string; uri: string } | null> {
+    if (!this.q) return null
+    if (!this.appToolsLoading && (!this.appTools || (!this.appTools.has(tool) && Date.now() - this.appToolsAt > 60_000))) {
+      this.appToolsAt = Date.now()
+      this.appToolsLoading = this.readAppTools(this.q).finally(() => (this.appToolsLoading = null))
+    }
+    await this.appToolsLoading
+    return this.appTools?.get(tool) ?? null
+  }
+
+  private async readAppTools(q: Query): Promise<void> {
+    const map = new Map<string, { server: string; uri: string } | null>()
+    for (const server of await q.mcpServerStatus()) {
+      for (const entry of server.tools ?? []) {
+        const meta = entry._meta ?? {}
+        const ui = meta.ui && typeof meta.ui === 'object' ? (meta.ui as Block) : null
+        const uri = typeof ui?.resourceUri === 'string' ? ui.resourceUri : typeof meta['ui/resourceUri'] === 'string' ? (meta['ui/resourceUri'] as string) : null
+        map.set(mcpToolName(server.name, entry.name), uri?.startsWith('ui://') ? { server: server.name, uri } : null)
+      }
+    }
+    this.appTools = map
+  }
+
+  /** Reads the MCP Apps page of a tool that declares one and hands it to the host. Any failure leaves the row as it is. */
+  private async loadApp(id: string, tool: string, input: Block, content: unknown, toolUseResult: unknown): Promise<void> {
+    try {
+      const found = await this.appFor(tool)
+      if (!found || !this.q) return
+      const read = await this.q.readMcpResource(found.server, found.uri)
+      const page = read.contents.find((c) => (c.mimeType ?? 'text/html').startsWith('text/html') && (typeof c.text === 'string' || typeof c.blob === 'string'))
+      if (!page) return
+      const html = page.text ?? Buffer.from(page.blob ?? '', 'base64').toString('utf8')
+      const ui = page._meta?.ui && typeof page._meta.ui === 'object' ? (page._meta.ui as Block) : {}
+      const structured = toolUseResult && typeof toolUseResult === 'object' && !Array.isArray(toolUseResult) ? (toolUseResult as Block).structuredContent : undefined
+      const parts = typeof content === 'string' ? [{ type: 'text', text: content }] : Array.isArray(content) ? content : []
+      this.events.toolApp?.(id, {
+        tool,
+        html,
+        csp: appCsp(ui.csp),
+        prefersBorder: ui.prefersBorder !== false,
+        input,
+        result: { content: parts, ...(structured !== undefined ? { structuredContent: structured } : {}) }
+      })
+    } catch {
+      // A CLI without mcp_read_resource, a server that went away: the row stays a plain row.
+    }
   }
 
   private handleResult(m: Block): void {

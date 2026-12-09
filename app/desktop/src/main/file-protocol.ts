@@ -7,7 +7,7 @@
 // inside the root (realpath: symlinks do not escape), with type from the first bytes and only for whitelisted types.
 import { execFile, spawn } from 'node:child_process'
 import { constants } from 'node:fs'
-import { open, realpath } from 'node:fs/promises'
+import { open, readFile, realpath } from 'node:fs/promises'
 import { basename, join, sep } from 'node:path'
 import { Readable } from 'node:stream'
 import { protocol, shell } from 'electron'
@@ -21,9 +21,31 @@ export function registerFileScheme(): void {
 
 /** id → real folder of the root; replaced entirely on every host update. */
 let roots = new Map<string, string>()
+/** Ids of the tool media root: the only one whose MCP Apps pages are served as HTML. */
+let appRoots = new Set<string>()
 
-export function setFileRoots(list: readonly { id: string; root: string }[]): void {
-  roots = new Map(list.filter((r) => typeof r.id === 'string' && /^[0-9a-f]{16,64}$/.test(r.id) && typeof r.root === 'string' && r.root).map((r) => [r.id, r.root]))
+export function setFileRoots(list: readonly { id: string; root: string; apps?: boolean }[]): void {
+  const valid = list.filter((r) => typeof r.id === 'string' && /^[0-9a-f]{16,64}$/.test(r.id) && typeof r.root === 'string' && r.root)
+  roots = new Map(valid.map((r) => [r.id, r.root]))
+  appRoots = new Set(valid.filter((r) => r.apps === true).map((r) => r.id))
+}
+
+const APP_PAGE = /^[A-Za-z0-9_-]{1,128}\/[A-Za-z0-9_-]{1,128}\.app\.html$/
+const APP_LIMIT = 8 * 1024 * 1024
+
+/**
+ * An MCP Apps page (third-party HTML) for the chat's frame: its own CSP, built by the host from the domains the server declared,
+ * plus a sandbox with scripts only, so the page runs at an opaque origin and reaches nothing of Ladder's.
+ */
+async function serveApp(root: string, rel: string): Promise<Response> {
+  const resolved = await resolveInRoot(root, rel, true)
+  if (!resolved.ok) return fail(resolved.status)
+  const [html, policy] = await Promise.all([readFile(resolved.real).catch(() => null), readFile(resolved.real.replace(/\.html$/, '.csp'), 'utf8').catch(() => null)])
+  if (!html || html.length > APP_LIMIT || !policy || /[\r\n]/.test(policy)) return fail(404)
+  return new Response(html, {
+    status: 200,
+    headers: { ...BASE_HEADERS, 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': `${policy}; sandbox allow-scripts` }
+  })
 }
 
 /**
@@ -257,6 +279,7 @@ async function handle(request: Request): Promise<Response> {
   if (keys.some((k) => k !== 'rev') || url.searchParams.getAll('rev').length > 1 || url.hash) return fail(400)
   const rev = url.searchParams.get('rev')
   try {
+    if (rev === null && appRoots.has(url.hostname) && APP_PAGE.test(rel)) return await serveApp(root, rel)
     if (rev === null) return await serveFile(request, root, rel)
     return isKnownRev(rev) ? await serveRev(request, root, rel, rev) : fail(400)
   } catch {

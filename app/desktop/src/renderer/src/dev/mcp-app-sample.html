@@ -1,0 +1,50 @@
+<!doctype html>
+<!-- Sample MCP Apps view for the chat preview: handshake, tool result as tiles, a link and a refused tools/call. With ?silent it never answers. -->
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      body { margin: 0; padding: 14px; font: 13px/1.4 -apple-system, sans-serif; color: #f7f4ff; background: #211a30; }
+      body.light { color: #181424; background: #f5f3fa; }
+      .tiles { display: flex; gap: 10px; flex-wrap: wrap; }
+      .tile { width: 150px; height: 96px; border-radius: 8px; display: flex; align-items: flex-end; padding: 8px; box-sizing: border-box; color: #181424; font-weight: 600; }
+      .row { display: flex; gap: 8px; margin-top: 12px; align-items: center; }
+      button { font: inherit; padding: 4px 10px; border-radius: 6px; border: 1px solid #6c6777; background: transparent; color: inherit; }
+      #log { margin-top: 8px; opacity: 0.7; }
+    </style>
+  </head>
+  <body>
+    <div id="tiles" class="tiles"></div>
+    <div class="row">
+      <button id="link">Open link</button>
+      <button id="call">Refresh (tools/call)</button>
+    </div>
+    <div id="log"></div>
+    <script>
+      if (!location.search.includes('silent')) {
+        let next = 1
+        const waiting = new Map()
+        const send = (message) => parent.postMessage({ jsonrpc: '2.0', ...message }, '*')
+        const ask = (method, params) => new Promise((resolve) => { const id = next++; waiting.set(id, resolve); send({ id, method, params }) })
+        const log = (text) => (document.getElementById('log').textContent = text)
+        const resize = () => send({ method: 'ui/notifications/size-changed', params: { width: document.body.scrollWidth, height: document.documentElement.scrollHeight } })
+        window.addEventListener('message', (event) => {
+          const m = event.data
+          if (m && m.id !== undefined && waiting.has(m.id)) { waiting.get(m.id)(m); waiting.delete(m.id); return }
+          if (m && m.method === 'ui/notifications/tool-input') log('Input: ' + JSON.stringify(m.params.arguments))
+          if (m && m.method === 'ui/notifications/tool-result') {
+            const items = (m.params.structuredContent && m.params.structuredContent.items) || []
+            document.getElementById('tiles').innerHTML = items.map((i) => `<div class="tile" style="background:${i.color}">${i.title}</div>`).join('')
+            resize()
+          }
+        })
+        ask('ui/initialize', { protocolVersion: '2026-01-26', appInfo: { name: 'sample', version: '1' }, appCapabilities: {} }).then((answer) => {
+          if (answer.result.hostContext.theme === 'light') document.body.classList.add('light')
+          send({ method: 'ui/notifications/initialized', params: {} })
+        })
+        document.getElementById('link').onclick = () => ask('ui/open-link', { url: 'https://example.com' })
+        document.getElementById('call').onclick = () => ask('tools/call', { name: 'list', arguments: {} }).then((a) => log(a.error ? 'Refused: ' + a.error.message : 'Called'))
+      }
+    </script>
+  </body>
+</html>

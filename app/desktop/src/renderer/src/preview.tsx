@@ -65,6 +65,7 @@ import { ConnectionsPreview } from './dev/connections-preview'
 import { TerminalsPreview } from './dev/terminals-preview'
 import { installHandoffPreview } from './dev/handoff-preview'
 import { installAdvicePreview } from './dev/advice-preview'
+import { installToolMediaPreview, toolMediaFixture } from './dev/tool-media-preview'
 import { installAgentFlowPreview, type AgentFlowSink } from './dev/agent-flow-preview'
 import { AdviceDialog } from './components/advice-dialog'
 import { AdviceParentNote } from './components/advice-bits'
@@ -99,7 +100,7 @@ const INITIAL_LOCALE: Locale = isLocale(initialLang) ? initialLang : 'en'
 setLocale(INITIAL_LOCALE)
 document.documentElement.lang = INITIAL_LOCALE
 
-type Mode = 'normal' | 'large' | 'stream' | 'request' | 'question' | 'command' | 'busy' | 'agents' | 'agents-tree' | 'agents-12' | 'agents-45' | 'agents-idle' | 'agents-errors' | 'notice-done' | 'notice-failed' | 'agents-waiting' | 'finished-states' | 'stalled' | 'handoff-out' | 'handoff-in' | 'handoff-summarizing' | 'advice' | 'plan' | 'implement-out' | 'implement-in' | 'ladder-handoff' | 'ladder-handoff-in' | 'ladder-delegate' | 'ladder-child' | 'handoff-resume' | 'ladder-resume' | 'limit' | 'review' | 'exec-plan'
+type Mode = 'normal' | 'large' | 'stream' | 'request' | 'question' | 'command' | 'busy' | 'agents' | 'agents-tree' | 'agents-12' | 'agents-45' | 'agents-idle' | 'agents-errors' | 'notice-done' | 'notice-failed' | 'agents-waiting' | 'finished-states' | 'stalled' | 'handoff-out' | 'handoff-in' | 'handoff-summarizing' | 'advice' | 'plan' | 'implement-out' | 'implement-in' | 'ladder-handoff' | 'ladder-handoff-in' | 'ladder-delegate' | 'ladder-child' | 'handoff-resume' | 'ladder-resume' | 'limit' | 'review' | 'exec-plan' | 'tool-media'
 
 /** Modes with sessions on the other side (handoff, advice, plan): the "Open" links and the current agent are read from the store. */
 const withPeers = (mode: Mode) => mode.startsWith('handoff') || mode === 'advice' || mode === 'plan' || mode.startsWith('implement') || mode.startsWith('ladder') || mode === 'limit' || mode === 'review'
@@ -278,7 +279,8 @@ const MODES: { id: Mode; label: string }[] = [
   { id: 'handoff-resume', label: 'Interrupted handoff: resume, reassign, Stop' },
   { id: 'ladder-resume', label: 'Interrupted delegation: resume cards (5 states)' },
   { id: 'limit', label: 'Plan limit: proposal, automatic, available again' },
-  { id: 'review', label: 'Cross-review: severe forwarded, minor, ok, in progress' }
+  { id: 'review', label: 'Cross-review: severe forwarded, minor, ok, in progress' },
+  { id: 'tool-media', label: 'Tools: pictures, MCP Apps view, view that never starts' }
 ]
 
 /** Sub-agents notice on the preview session: same state and note as the sidebar row. */
@@ -342,6 +344,8 @@ function load(mode: Mode): Fixture {
       return limitFixture()
     case 'review':
       return reviewFixture()
+    case 'tool-media':
+      return toolMediaFixture()
     case 'ladder-handoff':
       return ladderHandoffFixture('out')
     case 'ladder-handoff-in':
@@ -701,6 +705,7 @@ function Preview() {
   }
 
   const choose = (next: Mode) => {
+    if (next === 'tool-media') installToolMediaPreview()
     if (next.startsWith('handoff')) {
       installSettingsPreview()
       installHandoffPreview(() => useApp.getState().sessions[PREVIEW_SESSION]?.agent ?? 'claude-code', simulateHandoff)

@@ -10,7 +10,9 @@ export class FileRoots {
   constructor(
     private readonly send: (message: HostToMain) => void,
     /** Folders currently known: projects and session working folders. */
-    private readonly live: () => Iterable<string>
+    private readonly live: () => Iterable<string>,
+    /** The tool media folder: main may serve its MCP Apps pages as HTML, never a project's. */
+    private readonly apps: string | null = null
   ) {
     setInterval(() => this.refresh(), 3000).unref()
   }
@@ -29,8 +31,9 @@ export class FileRoots {
   /** Drops vanished roots and, if the list changed, sends it to the main process. */
   refresh(): void {
     const live = new Set(this.live())
+    if (this.apps) live.add(this.apps)
     for (const root of [...this.ids.keys()]) if (!live.has(root)) this.ids.delete(root)
-    const roots = [...this.ids].map(([root, id]) => ({ id, root }))
+    const roots = [...this.ids].map(([root, id]) => (root === this.apps ? { id, root, apps: true } : { id, root }))
     const key = JSON.stringify(roots)
     if (key === this.sent) return
     this.sent = key

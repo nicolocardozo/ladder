@@ -37,8 +37,10 @@ function attach(next: MessagePort): void {
   for (const listener of connectListeners) listener()
 }
 
+// Only the preload, posting to this same window, hands over the port: a frame in the page (an MCP Apps view) must not replace it.
 window.addEventListener('message', (event: MessageEvent) => {
-  if (event.data === 'ladder:host-port' && event.ports[0]) attach(event.ports[0])
+  if (event.source !== window || event.data !== 'ladder:host-port' || !event.ports[0]) return
+  attach(event.ports[0])
 })
 
 export const isElectron = typeof window !== 'undefined' && Boolean(window.ladder)

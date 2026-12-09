@@ -212,7 +212,14 @@ const it: Record<string, string> = {
   'Click to open the file': 'Clic per aprire il file',
   Checkpoint: 'Checkpoint',
   'Handed off from “{title}”': 'Passata da “{title}”',
-  'Handed off from another session': 'Passata da un’altra sessione'
+  'Handed off from another session': 'Passata da un’altra sessione',
+  'Pictures and videos from the tools': 'Immagini e video dei tool',
+  'Show 1 more': 'Mostra ancora 1',
+  'Show {n} more': 'Mostra altri {n}',
+  'Open picture': 'Apri l’immagine',
+  'Open video': 'Apri il video',
+  'The file is no longer available.': 'Il file non è più disponibile.',
+  'View of {tool}': 'Vista di {tool}'
 }
 
 export default it

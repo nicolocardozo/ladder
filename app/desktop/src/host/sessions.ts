@@ -121,6 +121,8 @@ import { ProjectGroups } from './project-groups'
 import { Shortcuts } from './keybindings'
 import { cleanBranchPrefix, DEFAULT_BRANCH_PREFIX } from '@shared/worktree-prefs'
 import { backupDatabase, dataInfo } from './data'
+import { fileUrl } from '@shared/file-type'
+import { ToolMediaStore, type ToolAppSource, type ToolImage } from './tool-media'
 import { folderBytes, isInside, parseWorktreeList } from './worktree-inventory'
 import { createWorktree, freePort, portIsFree, Ports, removeWorktree, runCleanupScript, worktreeIncludeFiles, worktreesRoot, type CleanupResult, type WorktreeBranch } from './worktrees'
 import { BRANCH_SYSTEM, BRANCH_TIMEOUT_MS, COMMIT_LABEL, COMMIT_SYSTEM, COMMIT_TIMEOUT_MS, PR_LABEL, PR_SYSTEM, branchPrompt, branchSubjects, cleanBranch, commitPrompt, conversationExcerpt, diffExcerpt, prPrompt, projectRules, recentSubjects, splitText, textErrors, type TextModel } from './writing'
@@ -358,6 +360,7 @@ export class Host {
   private readonly watcher: RootWatcher
   /** Ids of the roots served by the main process's ladder-file protocol. */
   private readonly fileRoots: FileRoots
+  private readonly toolMedia = new ToolMediaStore()
   /** Git state for the header and the UI subscriptions. */
   private readonly gitStatus: GitStatusTracker
   /** `git.watch` subscriptions per connection (window): connection -> session -> folder. When the port closes, all are removed. */
@@ -517,7 +520,12 @@ export class Host {
       }
     })
     this.watcher = new RootWatcher((root) => this.notifyFsChanged(root))
-    this.fileRoots = new FileRoots((message) => this.notify(message), () => [...this.projects.values()].map((p) => p.path).concat([...this.rows.values()].map((r) => this.cwdOf(r))).filter(Boolean))
+    this.fileRoots = new FileRoots(
+      (message) => this.notify(message),
+      () => [...this.projects.values()].map((p) => p.path).concat([...this.rows.values()].map((r) => this.cwdOf(r))).filter(Boolean),
+      this.toolMedia.root
+    )
+    void this.toolMedia.prune()
     this.gitStatus = new GitStatusTracker({
       emit: (status) => {
         this.broadcast({ type: 'git.status', status })
@@ -1538,14 +1546,20 @@ export class Host {
         return readText(this.knownRoot(command.root), command.path, this.fileRoots.idFor(this.knownRoot(command.root)))
       // ── File media and reveal ──
       case 'fs.media': {
-        const root = this.knownRoot(command.root)
+        // Tool pictures are only read and revealed: the other fs commands don't accept their folder.
+        const root = command.root === this.toolMedia.root ? command.root : this.knownRoot(command.root)
         return mediaInfo(root, command.path, this.fileRoots.idFor(root), command.rev ?? null)
       }
       case 'fs.reveal': {
-        const root = this.knownRoot(command.root)
+        const root = command.root === this.toolMedia.root ? command.root : this.knownRoot(command.root)
         insideRoot(root, command.path)
         this.notify({ type: 'reveal-file', id: this.fileRoots.idFor(root), path: command.path })
         return null
+      }
+      case 'tool.app': {
+        if (command.root !== this.toolMedia.root) throw new Error(t('Folder unknown to Ladder.'))
+        const id = this.fileRoots.idFor(this.toolMedia.root)
+        return this.toolMedia.readApp(command.path, (path) => fileUrl(id, path))
       }
       // ── End of file media and reveal ──
       case 'fs.write':
@@ -3730,6 +3744,7 @@ export class Host {
         this.upsertItem(sessionId, { kind: 'assistant', id, turnId: runtime.turnId, at: Date.now(), text, streaming })
       },
       tool: (update) => this.onTool(sessionId, update),
+      toolApp: (id, app) => this.onToolApp(sessionId, id, app),
       activity: (text) => {
         const runtime = this.runtimes.get(sessionId)
         if (!runtime || runtime.activity === text) return
@@ -3889,6 +3904,8 @@ export class Host {
       else if (update.tool === 'search' || update.tool === 'web') runtime.turnCounts.searches++
     }
     const agent = existing?.kind === 'tool' ? existing.agent : undefined
+    const media = existing?.kind === 'tool' ? existing.media : undefined
+    const app = existing?.kind === 'tool' ? existing.app : undefined
     this.upsertItem(sessionId, {
       kind: 'tool',
       id: update.id,
@@ -3901,8 +3918,34 @@ export class Host {
       status: update.status,
       output: update.output,
       endedAt: update.status === 'running' ? null : Date.now(),
-      ...(agent ? { agent } : {})
+      ...(agent ? { agent } : {}),
+      ...(media ? { media } : {}),
+      ...(app ? { app } : {})
     })
+    if (update.images?.length || update.links?.length) void this.saveToolMedia(sessionId, update.id, update.images ?? [], update.links ?? [])
+  }
+
+  /** Saves the tool's pictures and downloads its media links, then adds them to the row (the chat shows them under the turn). */
+  private async saveToolMedia(sessionId: string, toolId: string, images: ToolImage[], links: string[]): Promise<void> {
+    const saved = await Promise.all([this.toolMedia.saveImages(sessionId, toolId, images).catch(() => []), this.toolMedia.saveLinks(sessionId, links).catch(() => [])])
+    const media = saved.flat()
+    if (media.length === 0) return
+    this.patchTool(sessionId, toolId, (item) => ({ media: [...(item.media ?? []).filter((m) => !media.some((n) => n.path === m.path)), ...media] }))
+  }
+
+  private onToolApp(sessionId: string, toolId: string, app: ToolAppSource): void {
+    void this.toolMedia
+      .saveApp(sessionId, toolId, app)
+      .then((ref) => ref && this.patchTool(sessionId, toolId, () => ({ app: ref })))
+      .catch(() => undefined)
+  }
+
+  /** Changes a tool row that may have been written in the meantime: the patch is computed on the current row. */
+  private patchTool(sessionId: string, toolId: string, patch: (item: Extract<ChatItem, { kind: 'tool' }>) => Partial<Extract<ChatItem, { kind: 'tool' }>>): void {
+    const live = this.liveItems.get(sessionId) ?? new Map(this.loadItems(sessionId).map((i) => [i.id, i]))
+    const item = live.get(toolId)
+    if (item?.kind !== 'tool') return
+    this.upsertItem(sessionId, { ...item, ...patch(item) })
   }
 
   /** Model and effort of the subagent also on the tool row that launched it: they stay visible after a restart. */

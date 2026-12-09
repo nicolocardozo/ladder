@@ -18,8 +18,9 @@ import { Markdown } from './markdown'
 import { FinalPlanAction, OpenPlanButton } from './plan-bits'
 import { PlanCard } from './plan-card'
 import { RequestCard, ResolvedRequest } from './request-card'
+import { ToolAppFrame, TurnMedia, turnMedia } from './tool-media'
 import { MonoTitle, ToolRow } from './tool-row'
-import type { AgentStartItem, AssistantItem, CommandItem, CompactedItem, NoticeItem, PlanItem, Turn, TurnEndItem, UserItem } from './turns'
+import type { AgentStartItem, AssistantItem, CommandItem, CompactedItem, NoticeItem, PlanItem, ToolItem, Turn, TurnEndItem, UserItem } from './turns'
 
 /** In running turns a long group of tools shows only the last ones. */
 const LIVE_GROUP_LIMIT = 8
@@ -486,6 +487,12 @@ export const TurnRow = memo(function TurnRow({ turn, live, run, activity, divide
       }
     }
   }
+
+  // What the tools produced stays visible after the steps close: MCP Apps views, then the pictures and videos of the other tools.
+  const tools = turn.steps.filter((s): s is ToolItem => s.kind === 'tool')
+  for (const tool of tools) if (tool.app) parts.push({ key: `app:${tool.id}`, ids: [], node: <ToolAppFrame item={tool} fallback={tool.media ?? []} /> })
+  const media = turnMedia(tools.filter((tool) => !tool.app))
+  if (media.length) parts.push({ key: 'media', ids: [], node: <TurnMedia media={media} /> })
 
   if (turn.final) parts.push({ key: turn.final.id, ids: [turn.final.id], node: <AssistantMessage item={turn.final} /> })
   // Plan in a Plan session without ExitPlanMode (Codex, ACP): the final answer of the last finished turn is the plan.

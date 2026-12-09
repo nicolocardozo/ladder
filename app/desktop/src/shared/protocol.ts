@@ -501,6 +501,33 @@ interface ItemBase {
   at: number
 }
 
+/** A picture or video produced by a tool: a file in Ladder's tool media folder, served like project files (fs.media with this root). */
+export interface ToolMedia {
+  root: string
+  /** `<session id>/<file>` inside root. */
+  path: string
+  kind: 'image' | 'video'
+  /** The https link it was downloaded from (MCP outputs); null for an image the tool returned itself. */
+  source: string | null
+}
+
+/** Where an MCP Apps view is saved: `tool.app` answers its URL, the tool's input and its result. */
+export interface ToolAppRef {
+  root: string
+  path: string
+}
+
+/** An MCP Apps view ready for the frame: ladder-file URL of the page (served with the CSP the server declared), input and result for the view. */
+export interface ToolAppView {
+  url: string
+  /** Full tool name, `mcp__server__tool`. */
+  tool: string
+  input: unknown
+  /** CallToolResult as the view expects it: `content`, and `structuredContent` when the server sent it. */
+  result: { content: unknown[]; structuredContent?: unknown; isError?: boolean }
+  prefersBorder: boolean
+}
+
 export type ChatItem =
   | (ItemBase & {
       kind: 'user'
@@ -524,6 +551,10 @@ export type ChatItem =
       endedAt: number | null
       /** Only for the 'agent' tool: the sub-agent's model and effort, to show them also after a restart. */
       agent?: { model: string | null; effort: Effort | null } | null
+      /** Images and videos the tool produced, copied into Ladder's tool media folder: the chat shows them under the turn. */
+      media?: ToolMedia[] | null
+      /** The MCP Apps view the tool declared (a `ui://` resource), saved in the same folder: the chat shows it in a sandboxed frame. */
+      app?: ToolAppRef | null
     })
   | (ItemBase & {
       kind: 'request'
@@ -1629,6 +1660,8 @@ export type HostCommand =
   | { type: 'fs.media'; root: string; path: string; rev?: string | null }
   /** Shows the file in Finder: only inside the root. Answers null. */
   | { type: 'fs.reveal'; root: string; path: string }
+  /** The MCP Apps view saved for a tool (ToolAppRef). Answers ToolAppView, or null if it is gone. */
+  | { type: 'tool.app'; root: string; path: string }
   // ── End of media preview ──
   | { type: 'diff.files'; root: string; scope: DiffScope }
   | { type: 'diff.file'; root: string; from: string; to: string; path: string; oldPath?: string | null }
@@ -2735,7 +2768,7 @@ export type HostToMain =
   // ── End agent browser ──
   // ── Media files ──
   /** Roots main can serve files from (ladder-file://<id>/…): full list on every change, whatever is missing stops working. */
-  | { type: 'file-roots'; roots: { id: string; root: string }[] }
+  | { type: 'file-roots'; roots: { id: string; root: string; apps?: boolean }[] }
   /** Shows a file of root `id` in Finder: main rechecks that it is inside the root. */
   | { type: 'reveal-file'; id: string; path: string }
   // ── End media files ──
