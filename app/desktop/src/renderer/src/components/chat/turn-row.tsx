@@ -495,11 +495,12 @@ export const TurnRow = memo(function TurnRow({ turn, live, run, activity, divide
 
   if (live && turn.open.length === 0 && run !== 'waiting' && run !== 'idle' && run !== 'error') {
     const runningTool = [...turn.steps].reverse().find((s) => s.kind === 'tool' && s.status === 'running')
-    const detail = runningTool && runningTool.kind === 'tool' ? runningTool.detail : null
+    const tool = runningTool && runningTool.kind === 'tool' ? runningTool : null
+    // The line shows the running command, so its timer counts that command: the turn's time next to it made a long wait look stuck.
     parts.push({
       key: 'live',
       ids: [],
-      node: <LiveLine activity={activity} detail={detail} startedAt={turn.startedAt} run={run} />
+      node: <LiveLine activity={activity} detail={tool?.detail ?? null} startedAt={tool?.at ?? turn.startedAt} run={run} />
     })
   }
 
