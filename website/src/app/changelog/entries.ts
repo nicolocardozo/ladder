@@ -10,6 +10,32 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    date: "2026-12-09",
+    title: "Pictures, videos and MCP Apps in the chat",
+    summary: "Ladder 0.2.0: what your agent's tools make shows up where you are reading.",
+    items: [
+      "With Claude, pictures that tools return show under the turn, from an image the agent reads to one an MCP server generates. Click one to see it larger.",
+      "When an MCP tool answers with links to pictures or videos, Ladder downloads them and shows them in the chat. Only public https addresses are fetched.",
+      "Tools that come with an MCP Apps view show it in the chat, in a sandboxed frame that can reach only the addresses its server declares.",
+      "The terminal panel can close the terminals of other sessions, the finished ones or all of them at once.",
+      "The live line at the bottom of the chat shows how long the running command has been going.",
+    ],
+  },
+  {
+    date: "2026-12-05",
+    title: "Ladder on your iPhone",
+    summary: "Ladder 0.1.8 and 0.1.9: pair your Mac with the Ladder app for iPhone and follow your agents from anywhere.",
+    items: [
+      "Settings → Devices pairs your Mac with the Ladder app for iPhone, now on the App Store, with a code and no account. Access from the phone is off until you turn it on; Android follows.",
+      "From the phone you approve requests, answer questions, start and follow sessions, and see usage, plan limits, the files each turn changed, branches, pull requests, executable plans and local servers.",
+      "Attach PDFs and photos from the phone, and hand a session to another agent when one reaches its limit.",
+      "A Live Activity and a widget show who is working and who is waiting, without opening the app.",
+      "An error stops counting in the sidebar, the inbox and the project once you have seen the session. The branch map still shows it.",
+      "Opening a pull request fills in its title and description, ending with a changelog line.",
+      "The agents' slash commands are there right after a restart, and the files tree stays still when you open a folder.",
+    ],
+  },
+  {
     date: "2026-12-02",
     title: "Usage at API prices, PDF attachments and a tidier workspace",
     summary: "Ladder 0.1.7: see what your agents' tokens would cost, attach PDFs, and keep terminals, tabs and errors under control.",

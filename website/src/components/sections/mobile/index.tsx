@@ -1,4 +1,5 @@
-import { Bell, Gauge, KeyRound, Smartphone } from "lucide-react"
+import { ArrowUpRight, Bell, Gauge, KeyRound, Smartphone } from "lucide-react"
+import { SITE } from "@/lib/site"
 import { PhoneDemo } from "./phone"
 
 const POINTS = [
@@ -45,14 +46,23 @@ export function Mobile() {
       className="mx-auto grid w-full max-w-6xl gap-10 px-4 py-24 sm:px-8 sm:py-32 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:items-center lg:gap-16"
     >
       <div>
-        <p className="font-mono text-xs font-medium uppercase tracking-[0.14em] text-iris">Coming soon</p>
+        <p className="font-mono text-xs font-medium uppercase tracking-[0.14em] text-iris">Ladder for iPhone</p>
         <h2 className="mt-4 text-4xl font-semibold tracking-tight text-ink sm:text-5xl">
           Step away. Your agents can still reach you.
         </h2>
         <p className="mt-4 text-base text-muted-ink sm:text-lg">
-          A Ladder app for iPhone and Android, paired with your Mac. A remote control for the Ladder
-          you already run, not a second workspace.
+          The Ladder app for iPhone, paired with your Mac. A remote control for the Ladder you
+          already run, not a second workspace. Android is coming soon.
         </p>
+        <a
+          href={SITE.appStoreUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mt-6 inline-flex h-11 items-center gap-2 rounded-lg border border-hairline bg-surface px-5 text-[15px] font-medium text-ink transition-colors hover:border-iris/40"
+        >
+          Get it on the App Store
+          <ArrowUpRight aria-hidden className="size-4 text-muted-ink" />
+        </a>
         <ul className="mt-8 grid gap-2 min-[560px]:grid-cols-2">
           {POINTS.map(({ icon: Icon, title, text }) => (
             <li key={title} className="rounded-xl border border-hairline bg-surface p-4">

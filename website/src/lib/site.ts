@@ -9,6 +9,8 @@ export const SITE = {
   githubUrl: "https://github.com/nicolocardozo/ladder" as string | null,
   // Link to the app file (structured data): /download redirects to the latest DMG (see next.config.ts)
   downloadUrl: "https://itsladder.dev/download" as string | null,
+  // The phone app on the App Store (no Google Play listing yet)
+  appStoreUrl: "https://apps.apple.com/app/id6843161767",
   // Contact address for privacy and questions (must be enabled on Cloudflare Email Routing)
   email: "hello@itsladder.dev",
   locale: "en_US",

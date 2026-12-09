@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 }
 
 // To be updated on every change that touches data (analytics, automatic updates, new services)
-const UPDATED = "2026-11-24"
+const UPDATED = "2026-12-09"
 
 export default function Page() {
   return (
@@ -23,7 +23,7 @@ export default function Page() {
         lead="Ladder has no account and no telemetry. The only server involved is an optional relay that lets your phone reach your Mac, and it can't read what passes through it. This page explains what the apps and this website do with data, in plain words."
       />
       <p className="mt-6 font-mono text-[12.5px] text-muted-ink">
-        Last updated <time dateTime={UPDATED}>November 24, 2026</time>
+        Last updated <time dateTime={UPDATED}>December 9, 2026</time>
       </p>
 
       <div className="mt-16 space-y-16">
@@ -66,9 +66,9 @@ export default function Page() {
         <Section id="phone" title="The phone app and access from your phone">
           <Prose className="mt-5">
             <p>
-              The Ladder app for iPhone and Android, coming soon, is a remote control for Ladder on your Mac. It isn&apos;t
-              available yet: this section describes how it works once it ships. Access from your phone is off until you turn
-              it on in Ladder&apos;s settings.
+              The Ladder app for iPhone, on the App Store, is a remote control for Ladder on your Mac; the Android app is
+              coming soon and works the same way. Access from your phone is off until you turn it on in Ladder&apos;s
+              settings.
             </p>
             <ul>
               <li>
