@@ -66,6 +66,7 @@ import { tx, type Db, type ProjectRow, type SessionRow } from './db'
 import { plural, setLocale, t, translations } from '@shared/i18n'
 import { pageItems as pageItemsOf } from './remote/paging'
 import { isValidEffort, isValidModel, resolveRemoteDefaults } from './remote/defaults'
+import { agentText } from './remote/phone-note'
 import { ClaudeSession, type AdapterEvents, type ToolUpdate, type TurnResult, type UserRequest } from './claude/adapter'
 import { acpAuthenticate, AcpSession } from './acp/adapter'
 import { BrowserAgent } from './browser-agent'
@@ -1243,7 +1244,7 @@ export class Host {
     const next = queue.shift()
     if (!next) return
     this.updateRow(sessionId, { queue: JSON.stringify(queue) })
-    void this.startTurn(sessionId, next.text, next.attachments ?? []).catch((e: Error) => {
+    void this.startTurn(sessionId, next.text, next.attachments ?? [], null, null, next.via).catch((e: Error) => {
       // The message goes back to the head of the queue and the runtime closes, as in the restart after exit.
       const current = JSON.parse(this.rows.get(sessionId)?.queue ?? '[]') as QueuedMessage[]
       current.unshift(next)
@@ -1341,7 +1342,7 @@ export class Host {
       case 'session.send':
         // Writing to a stopped task puts it back in progress.
         this.plans.userWrote(command.sessionId)
-        await this.send(command.sessionId, command.text, command.attachments ?? [], command.busy)
+        await this.send(command.sessionId, command.text, command.attachments ?? [], command.busy, command.via)
         return null
       case 'session.continue':
         await this.continueAgents(command.sessionId, command.itemId)
@@ -1415,8 +1416,9 @@ export class Host {
         // The UI receives the queue without image data: attachments stay the ones saved here.
         const stored = new Map((JSON.parse(this.mustRow(command.sessionId).queue) as QueuedMessage[]).map((q) => [q.id, q]))
         const queue = command.queue.map((q) => {
-          const attachments = stored.get(q.id)?.attachments
-          return { id: q.id, text: q.text, ...(attachments?.length ? { attachments } : {}) }
+          // Where a message was written is the host's to know: an edit from either side keeps it.
+          const { attachments, via } = stored.get(q.id) ?? {}
+          return { id: q.id, text: q.text, ...(attachments?.length ? { attachments } : {}), ...(via ? { via } : {}) }
         })
         this.updateRow(command.sessionId, { queue: JSON.stringify(queue) })
         this.emitSummary(command.sessionId)
@@ -2485,7 +2487,7 @@ export class Host {
 
     const begin = async () => {
       if (mode === 'terminal') this.startTerminalAgent(row.id, command.text.trim() || null)
-      else await this.send(row.id, command.text, command.attachments ?? [])
+      else await this.send(row.id, command.text, command.attachments ?? [], 'queue', command.via)
     }
 
     if (worktree && settings.worktree.setup && (command.setupWait ?? settings.worktree.setupWait) === false) {
@@ -2502,7 +2504,7 @@ export class Host {
       // The first message waits in the queue for setup to finish; meanwhile the session is "running".
       this.preparing.add(row.id)
       if (mode === 'chat') {
-        const queued: QueuedMessage = { id: randomUUID(), text: command.text, ...(command.attachments?.length ? { attachments: command.attachments } : {}) }
+        const queued: QueuedMessage = { id: randomUUID(), text: command.text, ...(command.attachments?.length ? { attachments: command.attachments } : {}), ...(command.via ? { via: command.via } : {}) }
         this.updateRow(row.id, { queue: JSON.stringify([queued]) })
       }
       this.updateRow(row.id, { run_state: 'running' })
@@ -2529,7 +2531,7 @@ export class Host {
             const next = queue.shift()
             this.updateRow(row.id, { queue: JSON.stringify(queue) })
             this.emitSummary(row.id)
-            if (next) await this.startTurn(row.id, next.text, next.attachments ?? []).catch((e: Error) => this.noticeError(row.id, e.message))
+            if (next) await this.startTurn(row.id, next.text, next.attachments ?? [], null, null, next.via).catch((e: Error) => this.noticeError(row.id, e.message))
           } else {
             this.emitSummary(row.id)
             await begin()
@@ -3116,22 +3118,23 @@ export class Host {
 
   // ── Turni ────────────────────────────────────────────────────────────────
 
-  private async send(sessionId: string, text: string, attachments: Attachment[] = [], busy: 'queue' | 'steer' = 'queue'): Promise<void> {
+  /** `via`: 'phone' when the message comes from the remote gateway (see agentText). */
+  private async send(sessionId: string, text: string, attachments: Attachment[] = [], busy: 'queue' | 'steer' = 'queue', via?: 'phone'): Promise<void> {
     const row = this.mustRow(sessionId)
     if (row.mode === 'terminal') throw new Error(t('A terminal session is used from its terminal.'))
     if (this.isGone(sessionId)) throw new Error(t('The session is archived.'))
     if (this.isBusy(sessionId)) {
-      if (busy === 'steer' && (await this.steerInto(sessionId, text, attachments))) return
+      if (busy === 'steer' && (await this.steerInto(sessionId, text, attachments, via))) return
       // The turn may have ended while we waited for the agent: then the message starts, it does not stay queued.
       if (this.isBusy(sessionId)) {
         const queue = JSON.parse(this.mustRow(sessionId).queue) as QueuedMessage[]
-        queue.push({ id: randomUUID(), text, ...(attachments.length ? { attachments } : {}) })
+        queue.push({ id: randomUUID(), text, ...(attachments.length ? { attachments } : {}), ...(via ? { via } : {}) })
         this.updateRow(sessionId, { queue: JSON.stringify(queue) })
         this.emitSummary(sessionId)
         return
       }
     }
-    await this.startTurn(sessionId, text, attachments)
+    await this.startTurn(sessionId, text, attachments, null, null, via)
   }
 
   /** The session cannot start a turn now: it is working, waiting for an answer or for setup. */
@@ -3161,7 +3164,7 @@ export class Host {
    * With an open request it queues by choice: the agent is stopped waiting for your answer and a message in between
    * would change that request's context.
    */
-  private async steerInto(sessionId: string, text: string, attachments: Attachment[]): Promise<boolean> {
+  private async steerInto(sessionId: string, text: string, attachments: Attachment[], via?: 'phone'): Promise<boolean> {
     const row = this.mustRow(sessionId)
     const runtime = this.runtimes.get(sessionId)
     if (!runtime?.turnId || !runtime.adapter.steer || !runtime.adapter.isRunning) return false
@@ -3169,7 +3172,7 @@ export class Host {
     const turnId = runtime.turnId
     // The row id is also the message uuid in the stream: needed to find it again if it runs on its own.
     const id = randomUUID()
-    if (!(await runtime.adapter.steer(text, attachments, id))) return false
+    if (!(await runtime.adapter.steer(agentText(text, via), attachments, id))) return false
     this.upsertItem(sessionId, this.userItem(turnId, text, attachments, { id, steered: true }))
     this.flush()
     return true
@@ -3194,21 +3197,21 @@ export class Host {
       // When idle: no turn to enter or interrupt, it starts like a normal message.
       this.updateRow(sessionId, { queue: JSON.stringify(queue) })
       this.emitSummary(sessionId)
-      await this.startTurn(sessionId, message.text, attachments)
+      await this.startTurn(sessionId, message.text, attachments, null, null, message.via)
       return
     }
     if (how === 'steer') {
       if (!this.canSteer(row)) throw new Error(t('This agent cannot take messages during a turn.'))
       if (!working || row.run_state !== 'running') throw new Error(t('The session cannot take a message right now.'))
       this.updateRow(sessionId, { queue: JSON.stringify(queue) })
-      if (await this.steerInto(sessionId, message.text, attachments)) {
+      if (await this.steerInto(sessionId, message.text, attachments, message.via)) {
         this.emitSummary(sessionId)
         return
       }
       // The turn ended while we were inserting and the session is free: the message starts like a normal one.
       if (!this.isBusy(sessionId)) {
         this.emitSummary(sessionId)
-        await this.startTurn(sessionId, message.text, attachments)
+        await this.startTurn(sessionId, message.text, attachments, null, null, message.via)
         return
       }
       // The turn does not accept messages: the message goes back to its place.
@@ -3227,7 +3230,7 @@ export class Host {
       for (const [requestId] of runtime.pending) this.expireRequest(sessionId, requestId)
       runtime.interrupting = true
       const id = randomUUID()
-      const ok = await runtime.adapter.interruptThenSend(message.text, attachments, id, () =>
+      const ok = await runtime.adapter.interruptThenSend(agentText(message.text, message.via), attachments, id, () =>
         this.upsertItem(sessionId, this.userItem(turnId, message.text, attachments, { id }))
       )
       if (!ok) {
@@ -3379,10 +3382,10 @@ export class Host {
   }
 
   /** Turn start in progress (from the message to the host turn opening): meanwhile the session is not idle, and a second send is queued. */
-  private async startTurn(sessionId: string, text: string, attachments: Attachment[] = [], command: { name: string; args: string } | null = null, system: { rows: (turnId: string) => HandoffRun | void } | null = null): Promise<void> {
+  private async startTurn(sessionId: string, text: string, attachments: Attachment[] = [], command: { name: string; args: string } | null = null, system: { rows: (turnId: string) => HandoffRun | void } | null = null, via?: 'phone'): Promise<void> {
     this.starting.set(sessionId, (this.starting.get(sessionId) ?? 0) + 1)
     try {
-      await this.startTurnNow(sessionId, text, attachments, command, system)
+      await this.startTurnNow(sessionId, text, attachments, command, system, via)
     } finally {
       const left = (this.starting.get(sessionId) ?? 1) - 1
       if (left > 0) this.starting.set(sessionId, left)
@@ -3390,7 +3393,7 @@ export class Host {
     }
   }
 
-  private async startTurnNow(sessionId: string, text: string, attachments: Attachment[] = [], command: { name: string; args: string } | null = null, system: { rows: (turnId: string) => HandoffRun | void } | null = null): Promise<void> {
+  private async startTurnNow(sessionId: string, text: string, attachments: Attachment[] = [], command: { name: string; args: string } | null = null, system: { rows: (turnId: string) => HandoffRun | void } | null = null, via?: 'phone'): Promise<void> {
     const row = this.mustRow(sessionId)
     // Browser for the agent: the server must already be listening when the runtime is created (only if the switch is on).
     if (this.isGone(sessionId)) return
@@ -3442,7 +3445,8 @@ export class Host {
       this.reviewTurns.add(runtime.turnId)
     }
     if (command) runtime.adapter.command(command.name, command.args)
-    else runtime.adapter.send(text, attachments)
+    // The 'user' row above keeps the text as typed: only the agent reads the phone note.
+    else runtime.adapter.send(agentText(text, via), attachments)
   }
 
   /**
@@ -3877,7 +3881,7 @@ export class Host {
           const next = this.rows.get(sessionId)?.run_state === 'idle' && !error && !this.stopped && !byCommand && !early ? queue.shift() : undefined
           if (next) {
             this.updateRow(sessionId, { queue: JSON.stringify(queue) })
-            void this.startTurn(sessionId, next.text, next.attachments ?? []).catch((e: Error) => {
+            void this.startTurn(sessionId, next.text, next.attachments ?? [], null, null, next.via).catch((e: Error) => {
               const current = JSON.parse(this.rows.get(sessionId)?.queue ?? '[]') as QueuedMessage[]
               current.unshift(next)
               this.revokeTools(sessionId)
@@ -4273,7 +4277,7 @@ export class Host {
       // The session keeps its place for the messages you already queued.
       this.updateRow(sessionId, { queue: JSON.stringify(queue) })
       try {
-        await this.startTurn(sessionId, next.text, next.attachments ?? [])
+        await this.startTurn(sessionId, next.text, next.attachments ?? [], null, null, next.via)
       } catch (error) {
         // The message did not start: it goes back to the head of the queue and the session does not stay "running".
         const current = JSON.parse(this.mustRow(sessionId).queue) as QueuedMessage[]

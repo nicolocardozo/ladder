@@ -27,6 +27,7 @@ export type IconName =
   | 'mic'
   | 'image'
   | 'clipboard'
+  | 'copy'
   | 'file'
   | 'slash'
   | 'user-off'
@@ -214,6 +215,14 @@ export function Icon({ name, size = 20, color, strokeWidth = 1.75 }: Props) {
         <>
           <Rect x="6" y="5.5" width="12" height="14.5" rx="2.5" {...p} />
           <Path d="M9.5 5.5V5a1 1 0 011-1h3a1 1 0 011 1v.5M9.5 11h5M9.5 14.5h5" {...p} />
+        </>
+      )
+      break
+    case 'copy':
+      body = (
+        <>
+          <Rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2.5" {...p} />
+          <Path d="M15.5 8.5V6.5A2.5 2.5 0 0013 4H6.5A2.5 2.5 0 004 6.5V13a2.5 2.5 0 002.5 2.5h2" {...p} />
         </>
       )
       break

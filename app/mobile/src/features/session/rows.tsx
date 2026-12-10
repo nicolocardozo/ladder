@@ -10,9 +10,12 @@ import { nextRevealLength, sliceReveal } from '@/lib/text-reveal'
 import { summaryParts, type ChatRow, type TurnSummary } from '@/lib/turns'
 import { alpha, useTheme } from '@/theme/theme'
 import { RADIUS } from '@/theme/type'
+import { ROW_PRESS_DELAY } from '@/ui/Button'
 import { Icon } from '@/ui/Icon'
 import { StateGlyph } from '@/ui/StateGlyph'
 import { Text } from '@/ui/Text'
+import { useToast } from '@/ui/toast'
+import { useCopy } from './CodeBlock'
 import { CHAT_FONT_SIZE, CHAT_LINE_HEIGHT, Markdown } from './Markdown'
 
 /** Streaming text revealed at a steady pace (see lib/text-reveal). Updates ~12 times per second. */
@@ -43,11 +46,26 @@ export const AssistantText = memo(function AssistantText({ text, streaming }: { 
     if (was.current && !streaming && text) AccessibilityInfo.announceForAccessibility(text.slice(0, 300))
     was.current = streaming
   }, [streaming, text])
+  const { c } = useTheme()
+  const { copy } = useCopy()
+  // The whole reply, as the agent wrote it (Markdown included), even while the rest is still being revealed.
+  const copyAll = () => {
+    if (!text.trim()) return
+    void copy(text).then(() => useToast.getState().show(t('Message copied')))
+  }
   if (!shown && !streaming) return null
   return (
-    <View style={{ paddingHorizontal: 16, paddingVertical: 4 }}>
+    <Pressable
+      onLongPress={copyAll}
+      delayLongPress={400}
+      // A finger that starts a scroll cancels the press before the row lights up.
+      unstable_pressDelay={ROW_PRESS_DELAY}
+      // Not one accessibility element: VoiceOver keeps reaching the paragraphs, links and each code block's Copy on their own.
+      accessible={false}
+      style={({ pressed }) => ({ paddingHorizontal: 16, paddingVertical: 4, backgroundColor: pressed ? alpha(c.selection, 0.5) : 'transparent' })}
+    >
       <Markdown>{shown || ' '}</Markdown>
-    </View>
+    </Pressable>
   )
 })
 

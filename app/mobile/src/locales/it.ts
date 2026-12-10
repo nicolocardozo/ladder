@@ -3,6 +3,8 @@
 import { registerCatalog } from '@shared/i18n'
 
 registerCatalog('it', {
+  // Copy from the chat
+  'Message copied': 'Messaggio copiato',
   // Dictation: model download on the phone
   'Downloading {language} dictation ({size})': 'Scarico la dettatura in {language} ({size})',
   'Downloading {language} dictation…': 'Scarico la dettatura in {language}…',

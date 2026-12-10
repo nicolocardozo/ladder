@@ -393,14 +393,15 @@ function img(mediaType: string, size = 64): string {
 }
 const att = (mediaType = 'image/jpeg', size = 64, name = 'a.jpg') => ({ name, mediaType, data: img(mediaType, size) })
 
-test('session.respond always counts as via phone; session.send keeps only valid attachments', async () => {
+test('session.respond and session.send always count as via phone; session.send keeps only valid attachments', async () => {
   const c = await connect()
   await c.call({ type: 'session.respond', sessionId: 's1', requestId: 'q', response: { optionId: 'allow' }, via: 'chat' })
-  await c.call({ type: 'session.send', sessionId: 's1', text: 'hi', attachments: [{ name: '../x/p.jpg', mediaType: 'image/jpeg', data: img('image/jpeg') }], extra: 1 })
+  // A `via` the phone writes itself is dropped and replaced: only the gateway decides it.
+  await c.call({ type: 'session.send', sessionId: 's1', text: 'hi', attachments: [{ name: '../x/p.jpg', mediaType: 'image/jpeg', data: img('image/jpeg') }], extra: 1, via: 'mac' })
   await c.call({ type: 'session.interrupt', sessionId: 's1' })
   const [respond, send, interrupt] = c.fake.calls
   assert.equal((respond.command as { via: string }).via, 'phone')
-  assert.deepEqual(send.command, { type: 'session.send', sessionId: 's1', text: 'hi', attachments: [{ name: 'p.jpg', mediaType: 'image/jpeg', data: img('image/jpeg') }] })
+  assert.deepEqual(send.command, { type: 'session.send', sessionId: 's1', text: 'hi', attachments: [{ name: 'p.jpg', mediaType: 'image/jpeg', data: img('image/jpeg') }], via: 'phone' })
   assert.equal((interrupt.command as { type: string }).type, 'session.interrupt')
   // Same origin for all commands of a connection.
   assert.equal(respond.origin, send.origin)
@@ -1090,7 +1091,7 @@ test('session.create: ok, command rebuilt (chat, no extra fields), response and 
   const r = await c.call({ ...createBase, text: 'my secret prompt', model: 'm1', effort: 'high', mode: 'chat', profileId: 'prof1' })
   assert.ok(r.kind === 'result' && r.ok)
   assert.deepEqual((r as { data: unknown }).data, { id: 'new1', projectId: 'p1' })
-  assert.deepEqual(fake.calls[0].command, { type: 'session.create', projectId: 'p1', agent: 'claude-code', text: 'my secret prompt', model: 'm1', effort: 'high', permission: 'edit', profileId: 'prof1', mode: 'chat' })
+  assert.deepEqual(fake.calls[0].command, { type: 'session.create', projectId: 'p1', agent: 'claude-code', text: 'my secret prompt', model: 'm1', effort: 'high', permission: 'edit', profileId: 'prof1', mode: 'chat', via: 'phone' })
   assert.equal(entries.length, 1)
   assert.equal(entries[0].action, 'create')
   assert.equal(entries[0].sessionId, 'new1')
@@ -1099,7 +1100,7 @@ test('session.create: ok, command rebuilt (chat, no extra fields), response and 
   // model/effort absent = null.
   const d = await c.call({ type: 'session.create', projectId: 'p1', agent: 'claude-code', text: 'hi', permission: 'plan' })
   assert.ok(d.kind === 'result' && d.ok)
-  assert.deepEqual(fake.calls[1].command, { type: 'session.create', projectId: 'p1', agent: 'claude-code', text: 'hi', model: null, effort: null, permission: 'plan', mode: 'chat' })
+  assert.deepEqual(fake.calls[1].command, { type: 'session.create', projectId: 'p1', agent: 'claude-code', text: 'hi', model: null, effort: null, permission: 'plan', mode: 'chat', via: 'phone' })
 })
 
 test('session.create: invalid project, agent, model, effort (host checks) = error and no session', async () => {

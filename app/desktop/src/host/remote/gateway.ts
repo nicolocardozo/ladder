@@ -707,7 +707,7 @@ export class RemoteGateway {
           throw new Error(t('Full access cannot be turned on from the phone. Allow it in Settings on your Mac.'))
         }
         // Chat, no worktree, no attachments: the command is rebuilt field by field (the text does not go in the log).
-        const created = (await host.handle({ type: 'session.create', projectId: command.projectId, agent: command.agent, text: images > 0 && !command.text.trim() ? imagePlaceholder(images) : command.text, model: command.model, effort: command.effort, permission: command.permission, ...(command.profileId ? { profileId: command.profileId } : {}), mode: 'chat', ...(images > 0 ? { attachments: command.attachments } : {}) }, conn)) as SessionSummary | null
+        const created = (await host.handle({ type: 'session.create', projectId: command.projectId, agent: command.agent, text: images > 0 && !command.text.trim() ? imagePlaceholder(images) : command.text, model: command.model, effort: command.effort, permission: command.permission, ...(command.profileId ? { profileId: command.profileId } : {}), mode: 'chat', ...(images > 0 ? { attachments: command.attachments } : {}), via: 'phone' }, conn)) as SessionSummary | null
         this.record(conn, 'create', created?.id ?? null, detail)
         return created
       }
@@ -744,7 +744,7 @@ export class RemoteGateway {
         // Images already counted and validated by onMessage; the log only records how many there are. A message of images only
         // carries the window's placeholder text: the agent does not accept an empty text block.
         const images = command.attachments?.length ?? 0
-        const result = await host.handle(images > 0 && !command.text.trim() ? { ...command, text: imagePlaceholder(images) } : command, conn)
+        const result = await host.handle({ ...command, ...(images > 0 && !command.text.trim() ? { text: imagePlaceholder(images) } : {}), via: 'phone' }, conn)
         this.record(conn, 'send', command.sessionId, images > 0 ? plural(images, 'Message with {n} image', 'Message with {n} images', { n: images }) : t('Message ({n} chars)', { n: command.text.length }))
         return result
       }
