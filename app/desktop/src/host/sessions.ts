@@ -124,6 +124,7 @@ import { cleanBranchPrefix, DEFAULT_BRANCH_PREFIX } from '@shared/worktree-prefs
 import { backupDatabase, dataInfo } from './data'
 import { fileUrl } from '@shared/file-type'
 import { ToolMediaStore, type ToolAppSource, type ToolImage } from './tool-media'
+import { mergeUsageWindows } from './usage-merge'
 import { folderBytes, isInside, parseWorktreeList } from './worktree-inventory'
 import { createWorktree, freePort, portIsFree, Ports, removeWorktree, runCleanupScript, worktreeIncludeFiles, worktreesRoot, type CleanupResult, type WorktreeBranch } from './worktrees'
 import { BRANCH_SYSTEM, BRANCH_TIMEOUT_MS, COMMIT_LABEL, COMMIT_SYSTEM, COMMIT_TIMEOUT_MS, PR_LABEL, PR_SYSTEM, branchPrompt, branchSubjects, cleanBranch, commitPrompt, conversationExcerpt, diffExcerpt, prPrompt, projectRules, recentSubjects, splitText, textErrors, type TextModel } from './writing'
@@ -3788,9 +3789,8 @@ export class Host {
         const row = this.rows.get(sessionId)
         if (!row || windows.length === 0) return
         const profileId = customProfileId(row.profile_id)
-        const merged = new Map(((profileId ? this.profileAgents.get(profileId) : this.agents.get(row.agent))?.usage ?? []).map((w) => [w.key, w]))
-        for (const window of windows) merged.set(window.key, window)
-        this.updateAgent(row.agent, { usage: [...merged.values()], usageAt: Date.now() }, false, profileId)
+        const known = (profileId ? this.profileAgents.get(profileId) : this.agents.get(row.agent))?.usage ?? []
+        this.updateAgent(row.agent, { usage: mergeUsageWindows(known, windows), usageAt: Date.now() }, false, profileId)
       },
       subagent: (update) => {
         const found = this.subagents.find(sessionId, update.id)?.info
