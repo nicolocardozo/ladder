@@ -29,6 +29,7 @@
     "src/preload/**/*",
     "src/host/**/*",
     "src/shared/**/*",
+    "src/renderer/src/**/*.test.ts",
     "scripts/remote-client.ts",
     "scripts/remote-host-harness.ts"
   ]

@@ -1045,7 +1045,8 @@ function SessionBody({ sessionId, column }: { sessionId: string; column?: { acti
   const session = useApp((s) => s.sessions[sessionId])
   const project = useApp((s) => s.projects.find((p) => p.id === s.sessions[sessionId]?.projectId) ?? null)
   const items = useApp((s) => s.items[sessionId] ?? EMPTY_ITEMS)
-  const loaded = useApp((s) => sessionId in s.items)
+  // Not `sessionId in s.items`: live items of a session never opened here are only its latest rows.
+  const loaded = useApp((s) => s.itemsLoaded[sessionId] === true)
   const firstUnread = useApp((s) => s.firstUnread[sessionId] ?? null)
   const ui = useApp((s) => (project ? s.ui[project.id] : undefined))
   const setUi = useApp((s) => s.setUi)

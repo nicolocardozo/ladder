@@ -32,6 +32,7 @@
   ],
   // Le prove del canale remoto usano node:test: le controlla tsconfig.node.json.
   "exclude": [
-    "src/shared/**/*.test.ts"
+    "src/shared/**/*.test.ts",
+    "src/renderer/src/**/*.test.ts"
   ]
 }

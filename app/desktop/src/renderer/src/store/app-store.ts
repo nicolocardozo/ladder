@@ -15,6 +15,7 @@ import { useSettings } from '@/hooks/use-theme'
 import { isDefaultProfileId } from '@/lib/profile-id'
 import type { Plan, PlanChoice, PlanState, PlanTemplate } from '@shared/plan'
 import { orderInGroup } from '@/lib/group-order'
+import { applySessionItems, type ItemsState } from './chat-items'
 
 /** Agent states from the snapshot: each one's default in `agents`, the other profiles by id. */
 function splitAgents(list: AgentStatus[]): Pick<AppState, 'agents' | 'profileAgents'> {
@@ -57,6 +58,7 @@ interface AppState {
   projects: Project[]
   sessions: Record<string, SessionSummary>
   items: Record<string, ChatItem[]>
+  itemsLoaded: ItemsState['itemsLoaded']
   drafts: Record<string, string>
   /** Agent-declared / commands, per session. Absent: not loaded yet. */
   commands: Record<string, SlashCommand[]>
@@ -560,17 +562,6 @@ function writeSidebarOpen(open: boolean): void {
   }
 }
 
-function mergeItems(current: ChatItem[] | undefined, incoming: ChatItem[]): ChatItem[] {
-  if (!current || current.length === 0) return [...incoming].sort((a, b) => a.seq - b.seq)
-  const byId = new Map(current.map((item) => [item.id, item]))
-  let appended = false
-  for (const item of incoming) {
-    if (!byId.has(item.id)) appended = true
-    byId.set(item.id, item)
-  }
-  const merged = [...byId.values()]
-  return appended ? merged.sort((a, b) => a.seq - b.seq) : merged
-}
 
 export function sameSelection(a: Selection, b: Selection): boolean {
   if (a.kind === 'session' && b.kind === 'session') return a.sessionId === b.sessionId
@@ -882,6 +873,7 @@ export const useApp = create<AppState>((set, get) => ({
   projects: [],
   sessions: {},
   items: {},
+  itemsLoaded: {},
   drafts: {},
   commands: {},
   ui: {},
@@ -1045,12 +1037,7 @@ export const useApp = create<AppState>((set, get) => ({
           return { sessions: { ...state.sessions, [event.session.id]: event.session } }
         }
         case 'session.items':
-          return {
-            items: {
-              ...state.items,
-              [event.sessionId]: event.replace ? [...event.items].sort((a, b) => a.seq - b.seq) : mergeItems(state.items[event.sessionId], event.items)
-            }
-          }
+          return applySessionItems(state, event)
         case 'session.commands':
           return { commands: { ...state.commands, [event.sessionId]: event.commands } }
         case 'agent.status': {
