@@ -601,11 +601,12 @@ export function NewChat({ projectId }: { projectId: string | null }) {
     )
   }
 
-  const create = async (text: string, attachments: Attachment[]) => {
+  /** True once the session exists. */
+  const create = async (text: string, attachments: Attachment[]): Promise<boolean> => {
     setError(null)
     if (worktree && !source && nameProblem) {
       setError(nameProblem)
-      return
+      return false
     }
     setPending(true)
     // The view you sent from: a later visit to the new chat is another selection, even if it looks the same.
@@ -646,11 +647,27 @@ export function NewChat({ projectId }: { projectId: string | null }) {
         send({ type: 'ui.set', projectId: project.id, state })
       }
       if (stillHere) select({ kind: 'session', projectId: project.id, sessionId: session.id })
+      return true
     } catch (e) {
       setError((e as Error).message)
+      return false
     } finally {
       setPending(false)
     }
+  }
+
+  // /plan <goal> as the first message: the session starts with the same request /plan sends in an open session.
+  // Rejecting gives the goal back to the composer.
+  const createWithPlan = async (goal: string) => {
+    setError(null)
+    let text: string
+    try {
+      text = await request<string>({ type: 'prompt.render', projectId: project.id, name: 'plan_request', vars: { goal } })
+    } catch (e) {
+      setError((e as Error).message)
+      throw e
+    }
+    if (!(await create(text, []))) throw new Error('session not created')
   }
 
   // What you already fixed by hand is no longer flagged.
@@ -895,6 +912,7 @@ export function NewChat({ projectId }: { projectId: string | null }) {
               onPermissionChange={setPermissionChoice}
               maxPermission={maxPermission}
               onSubmit={(text, attachments) => void create(text, attachments)}
+              onPlan={createWithPlan}
               disabledReason={pending ? t('Preparing the session…') : signInNeeded ? t('Sign in to {name} to start a session.', { name: CONNECTION_NAME[signInNeeded.id] }) : !agentStatus.available ? (agentStatus.error ?? t('{agent} is not available.', { agent: agentStatus.name })) : null}
               autoFocus
             />

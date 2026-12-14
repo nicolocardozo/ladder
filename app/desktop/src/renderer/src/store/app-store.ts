@@ -16,6 +16,7 @@ import { isDefaultProfileId } from '@/lib/profile-id'
 import type { Plan, PlanChoice, PlanState, PlanTemplate } from '@shared/plan'
 import { orderInGroup } from '@/lib/group-order'
 import { applySessionItems, type ItemsState } from './chat-items'
+import { groupOnUpsert } from './session-groups'
 
 /** Agent states from the snapshot: each one's default in `agents`, the other profiles by id. */
 function splitAgents(list: AgentStatus[]): Pick<AppState, 'agents' | 'profileAgents'> {
@@ -1034,7 +1035,11 @@ export const useApp = create<AppState>((set, get) => ({
           }
           // The host removes the archived session's watch by itself: here the state is cleaned up.
           if (event.session.archived && gitWatched.delete(event.session.id)) queueMicrotask(() => dropGit(event.session.id))
-          return { sessions: { ...state.sessions, [event.session.id]: event.session } }
+          const sessions = { ...state.sessions, [event.session.id]: event.session }
+          // A session Ladder opened from another one (plan task, handoff) joins that session's group.
+          const groupId = groupOnUpsert(before, event.session, state.ui[event.session.projectId], state.plans, state.sessions)
+          if (!groupId) return { sessions }
+          return { sessions, ...patchUi(state, event.session.projectId, (ui) => ({ ...ui, groupOf: { ...ui.groupOf, [event.session.id]: groupId } })) }
         }
         case 'session.items':
           return applySessionItems(state, event)
