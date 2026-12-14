@@ -76,7 +76,8 @@ export function TurnMedia({ media }: { media: ToolMedia[] }) {
         </button>
       ) : null}
       <Dialog open={open !== null} onOpenChange={(next) => !next && setOpen(null)}>
-        <DialogContent className="flex h-[min(82vh,900px)] w-[min(92vw,1200px)] max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-none">
+        {/* The close button floats over the picture: a background keeps it visible on a zoomed-in picture. */}
+        <DialogContent className="flex h-[min(82vh,900px)] w-[min(92vw,1200px)] max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-none [&>[data-slot=dialog-close]]:bg-popover/90 [&>[data-slot=dialog-close]:hover]:bg-accent">
           <DialogTitle className="sr-only">{t('Preview')}</DialogTitle>
           {open ? <LargeView item={open} /> : null}
         </DialogContent>
@@ -120,7 +121,7 @@ function LargeView({ item }: { item: ToolMedia }) {
   const media = useToolMedia(item)
   if (media === null) return null
   if (media === 'error') return <p className="m-auto text-sm text-muted-foreground">{t('The file is no longer available.')}</p>
-  return <MediaView root={item.root} path={item.path} media={media} />
+  return <MediaView root={item.root} path={item.path} media={media} windowKeys />
 }
 
 // ── MCP Apps ─────────────────────────────────────────────────────────────────

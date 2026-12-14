@@ -8,6 +8,7 @@ import { isKnownRev } from '@shared/file-type'
 import { t } from '@shared/i18n'
 import { isElectron, request } from '@/lib/host-client'
 import { cn } from '@/lib/utils'
+import { ZoomableImage } from '@/components/zoomable-image'
 
 // ── Formats ──────────────────────────────────────────────────────────────────
 
@@ -110,20 +111,16 @@ export function PreviewToggle({ value, onChange }: { value: 'preview' | 'code'; 
 
 // ── Elements ─────────────────────────────────────────────────────────────────
 
-function ImageBody({ media, name, compact, onDims }: { media: FileMedia; name: string; compact?: boolean; onDims?: (w: number, h: number) => void }) {
-  const [actual, setActual] = useState(false)
+function ImageBody({ media, name, compact, caption, windowKeys, onDims }: { media: FileMedia; name: string; compact?: boolean; caption?: ReactNode; windowKeys?: boolean; onDims?: (w: number, h: number) => void }) {
   const [attempt, setAttempt] = useState(0)
   const [failed, setFailed] = useState(false)
-  // Click-to-100% only makes sense if the image is wider than the space.
-  const [shrunk, setShrunk] = useState(false)
   const stamp = `${stampOf(media)}:${attempt}`
-  useEffect(() => {
-    setFailed(false)
-    setActual(false)
-  }, [stamp])
+  useEffect(() => setFailed(false), [stamp])
 
   if (failed) return <Failed onRetry={() => setAttempt((n) => n + 1)} />
-  const img = (
+  if (!compact)
+    return <ZoomableImage key={stamp} src={media.url ?? ''} alt={name} imageStyle={checkerboard} caption={caption} windowKeys={windowKeys} onDims={onDims} onError={() => setFailed(true)} />
+  return (
     <img
       key={stamp}
       src={media.url ?? undefined}
@@ -132,28 +129,10 @@ function ImageBody({ media, name, compact, onDims }: { media: FileMedia; name: s
       loading="lazy"
       draggable={false}
       onError={() => setFailed(true)}
-      onLoad={(e) => {
-        const el = e.currentTarget
-        if (el.naturalWidth > 0) onDims?.(el.naturalWidth, el.naturalHeight)
-        setShrunk(el.clientWidth + 1 < el.naturalWidth)
-      }}
+      onLoad={(e) => e.currentTarget.naturalWidth > 0 && onDims?.(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)}
       style={checkerboard}
-      className={cn('block', compact ? 'max-h-72 max-w-full object-contain' : actual ? 'max-w-none' : 'h-auto max-w-full')}
+      className="block max-h-72 max-w-full object-contain"
     />
-  )
-  if (compact) return img
-  const zoomable = shrunk || actual
-  return (
-    <button
-      type="button"
-      disabled={!zoomable}
-      onClick={() => setActual((v) => !v)}
-      aria-label={actual ? t('Fit to width') : t('Show at actual size')}
-      title={zoomable ? (actual ? t('Fit to width') : t('Show at actual size')) : undefined}
-      className={cn('m-auto block shrink-0 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50', zoomable ? (actual ? 'cursor-zoom-out' : 'cursor-zoom-in') : 'cursor-default')}
-    >
-      {img}
-    </button>
   )
 }
 
@@ -236,8 +215,8 @@ function MediaBody({ media, root, path, compact, revealable = true, onDims }: { 
 
 // ── Full-height viewer (Files panel and tabs) ────────────────────────────────
 
-/** Preview of a non-text file (or an SVG) for the Files panel and tabs. */
-export function MediaView({ root, path, media }: { root: string; path: string; media: FileMedia }) {
+/** Preview of a non-text file (or an SVG) for the Files panel, tabs and the tool picture dialog. */
+export function MediaView({ root, path, media, windowKeys }: { root: string; path: string; media: FileMedia; windowKeys?: boolean }) {
   const [dims, setDims] = useState<{ w: number; h: number } | null>(null)
   const stamp = stampOf(media)
   useEffect(() => setDims(null), [stamp])
@@ -245,6 +224,13 @@ export function MediaView({ root, path, media }: { root: string; path: string; m
   const h = media.height ?? dims?.h
   const bits = [w && h ? dimensionsLabel(w, h) : null, formatBytes(media.size)].filter(Boolean)
   const fills = media.kind === 'pdf'
+  // Pictures fill the frame and carry their own bar, where the zoom controls sit next to size and weight.
+  if (isElectron && media.url && (media.kind === 'image' || media.kind === 'svg'))
+    return (
+      <div className="flex h-full min-h-0 flex-col">
+        <ImageBody media={media} name={baseName(path)} caption={bits.join(' · ')} windowKeys={windowKeys} onDims={(a, b) => setDims({ w: a, h: b })} />
+      </div>
+    )
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className={cn('relative flex min-h-0 flex-1 overflow-auto', !fills && media.kind !== 'other' && 'p-3')}>
