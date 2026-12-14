@@ -4,8 +4,8 @@
 import { createHash } from 'node:crypto'
 import { lookup } from 'node:dns/promises'
 import { createWriteStream } from 'node:fs'
-import { mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { copyFile, mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { isAbsolute, join } from 'node:path'
 import type { ToolAppRef, ToolAppView, ToolMedia } from '@shared/protocol'
 import { SNIFF_BYTES, sniffType } from '@shared/file-type'
 import { dataDir } from './downloads'
@@ -67,6 +67,34 @@ export class ToolMediaStore {
       out.push({ root: this.root, path: `${sessionId}/${name}`, kind: 'image', source: null })
     }
     return out
+  }
+
+  /**
+   * A picture or video on disk outside the folders Ladder serves (an agent's temporary file), copied into the session's
+   * media folder so the chat can show it. Null if it isn't a raster image or video, or is too large.
+   */
+  async copyLocal(sessionId: string, path: string): Promise<ToolMedia | null> {
+    if (!isAbsolute(path)) return null
+    const info = await stat(path).catch(() => null)
+    if (!info?.isFile() || info.size === 0 || info.size > MAX_VIDEO_BYTES) return null
+    const handle = await open(path, 'r')
+    const head = Buffer.alloc(Math.min(SNIFF_BYTES, info.size))
+    try {
+      await handle.read(head, 0, head.length, 0)
+    } finally {
+      await handle.close()
+    }
+    const type = sniffType(head, path)
+    const kind = type && IMAGE_EXT[type.mime] ? 'image' : type && VIDEO_EXT[type.mime] ? 'video' : null
+    if (!type || !kind || (kind === 'image' && info.size > MAX_IMAGE_BYTES)) return null
+    // Size and modification time in the name: an edited file gets a new copy, an unchanged one is copied once.
+    const base = createHash('sha256').update(`${path}\n${info.size}\n${info.mtimeMs}`).digest('hex').slice(0, 32)
+    const name = `local-${base}.${IMAGE_EXT[type.mime] ?? VIDEO_EXT[type.mime]}`
+    const folder = this.folder(sessionId)
+    await mkdir(folder, { recursive: true })
+    const target = join(folder, name)
+    if (!(await stat(target).catch(() => null))) await copyFile(path, target)
+    return { root: this.root, path: `${sessionId}/${name}`, kind, source: null }
   }
 
   /** Downloads the links in parallel; the ones that fail or aren't pictures or videos are left out. */

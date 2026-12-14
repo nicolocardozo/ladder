@@ -1666,6 +1666,8 @@ export type HostCommand =
   // ── Media preview ──
   /** Describes a non-text file of the root, or its version at revision `rev` (HEAD or full git sha). Answers FileMedia. */
   | { type: 'fs.media'; root: string; path: string; rev?: string | null }
+  /** A picture or video at an absolute path outside the known folders, copied into the session's tool media. Answers ToolMedia, or null if it isn't one. */
+  | { type: 'fs.localMedia'; sessionId: string; path: string }
   /** Shows the file in Finder: only inside the root. Answers null. */
   | { type: 'fs.reveal'; root: string; path: string }
   /** The MCP Apps view saved for a tool (ToolAppRef). Answers ToolAppView, or null if it is gone. */

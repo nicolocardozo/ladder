@@ -22,7 +22,7 @@ import {
   TriangleAlert,
   X
 } from 'lucide-react'
-import type { AgentId, AgentStatus, Attachment, ChatItem, Effort, IssueItem, PermissionLevel, Project, ProjectSettings, RequestResponse, SessionSummary, TerminalInfo } from '@shared/protocol'
+import type { AgentId, AgentStatus, Attachment, ChatItem, Effort, IssueItem, PermissionLevel, Project, ProjectSettings, RequestResponse, SessionSummary, TerminalInfo, ToolMedia } from '@shared/protocol'
 import { allowedLevels, FALLBACK_AGENT, supportsEffort } from '@/lib/agents'
 import { agentsRunning, needsYou } from '@/lib/session-state'
 import { SOURCE_ICON } from '@/components/new-from'
@@ -35,6 +35,7 @@ import { SubagentDialog } from '@/components/subagent-dialog'
 import { openInEditor } from '@/components/inspector/open-file'
 import { addProjectFromDialog, ShowSidebarButton } from '@/components/app-sidebar'
 import { ChatView } from '@/components/chat/chat-view'
+import { MediaDialog } from '@/components/chat/tool-media'
 import { LadderEngraved } from '@/components/brand/logo'
 import { Composer } from '@/components/composer'
 import { BranchSwitcherPanel } from '@/components/branch-switcher'
@@ -1059,6 +1060,9 @@ export function SessionView({ sessionId }: { sessionId: string }) {
 }
 
 /** Conversation and composer of a session, or the CLI in its terminal. In a column it also has the header with the status. */
+/** Files Ladder's viewer shows when they sit outside the session's folder (the host checks the bytes). */
+const MEDIA_EXTENSION = /\.(png|jpe?g|gif|webp|avif|mp4|webm|mov)$/i
+
 function SessionBody({ sessionId, column }: { sessionId: string; column?: { active: boolean; single: boolean; hidden: number; onClose: () => void } }) {
   const session = useApp((s) => s.sessions[sessionId])
   const project = useApp((s) => s.projects.find((p) => p.id === s.sessions[sessionId]?.projectId) ?? null)
@@ -1139,16 +1143,22 @@ function SessionBody({ sessionId, column }: { sessionId: string; column?: { acti
   )
 
   const root = session?.cwd ?? project?.path ?? ''
+  const [localMedia, setLocalMedia] = useState<ToolMedia | null>(null)
   // Click: viewer in the inspector at the right line. ⌥click: external editor.
+  // A picture or video outside the session's folder (an agent's temporary file) opens in Ladder's viewer.
   const onOpenFile = useCallback(
     (path: string, line?: number, external?: boolean) => {
       if (!project) return
       const absolute = path.startsWith('/') ? path : `${root}/${path}`
       const relative = absolute.startsWith(`${root}/`) ? absolute.slice(root.length + 1) : null
-      if (external || !relative) openInEditor(project.id, absolute, line)
+      if (!external && !relative && MEDIA_EXTENSION.test(absolute)) {
+        request<ToolMedia | null>({ type: 'fs.localMedia', sessionId, path: absolute })
+          .then((media) => (media ? setLocalMedia(media) : openInEditor(project.id, absolute, line)))
+          .catch(() => openInEditor(project.id, absolute, line))
+      } else if (external || !relative) openInEditor(project.id, absolute, line)
       else openInspector(project.id, 'files', { path: relative, line })
     },
-    [project, root, openInspector]
+    [project, root, sessionId, openInspector]
   )
   const onOpenDiff = useCallback(
     (turnId: string, path?: string) => {
@@ -1324,6 +1334,7 @@ function SessionBody({ sessionId, column }: { sessionId: string; column?: { acti
             </div>
           </div>
           <SubagentDialog sessionId={sessionId} />
+          <MediaDialog item={localMedia} onClose={() => setLocalMedia(null)} />
         </>
       )}
     </div>

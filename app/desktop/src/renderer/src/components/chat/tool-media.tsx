@@ -75,14 +75,21 @@ export function TurnMedia({ media }: { media: ToolMedia[] }) {
           {plural(media.length - shown.length, 'Show 1 more', 'Show {n} more')}
         </button>
       ) : null}
-      <Dialog open={open !== null} onOpenChange={(next) => !next && setOpen(null)}>
-        {/* The close button floats over the picture: a background keeps it visible on a zoomed-in picture. */}
-        <DialogContent className="flex h-[min(82vh,900px)] w-[min(92vw,1200px)] max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-none [&>[data-slot=dialog-close]]:bg-popover/90 [&>[data-slot=dialog-close]:hover]:bg-accent">
-          <DialogTitle className="sr-only">{t('Preview')}</DialogTitle>
-          {open ? <LargeView item={open} /> : null}
-        </DialogContent>
-      </Dialog>
+      <MediaDialog item={open} onClose={() => setOpen(null)} />
     </div>
+  )
+}
+
+/** A picture or video of the tool media folder, large, in Ladder's viewer. */
+export function MediaDialog({ item, onClose }: { item: ToolMedia | null; onClose: () => void }) {
+  return (
+    <Dialog open={item !== null} onOpenChange={(next) => !next && onClose()}>
+      {/* The close button floats over the picture: a background keeps it visible on a zoomed-in picture. */}
+      <DialogContent className="flex h-[min(82vh,900px)] w-[min(92vw,1200px)] max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-none [&>[data-slot=dialog-close]]:bg-popover/90 [&>[data-slot=dialog-close]:hover]:bg-accent">
+        <DialogTitle className="sr-only">{t('Preview')}</DialogTitle>
+        {item ? <LargeView item={item} /> : null}
+      </DialogContent>
+    </Dialog>
   )
 }
 

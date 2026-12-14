@@ -1553,6 +1553,9 @@ export class Host {
         const root = command.root === this.toolMedia.root ? command.root : this.knownRoot(command.root)
         return mediaInfo(root, command.path, this.fileRoots.idFor(root), command.rev ?? null)
       }
+      case 'fs.localMedia':
+        if (!this.rows.has(command.sessionId)) throw new Error(t('Session not found.'))
+        return this.toolMedia.copyLocal(command.sessionId, command.path)
       case 'fs.reveal': {
         const root = command.root === this.toolMedia.root ? command.root : this.knownRoot(command.root)
         insideRoot(root, command.path)
