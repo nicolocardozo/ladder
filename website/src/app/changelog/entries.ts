@@ -10,6 +10,22 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    date: "2026-12-19",
+    title: "Answers that stay, a better image viewer and tidier terminals",
+    summary: "Ladder 0.3.0: what you answered stays in the chat, images open and zoom inside Ladder, and terminals stop piling up.",
+    items: [
+      "When an agent asks you something, the questions and your answers stay in the chat, also after the turn is done.",
+      "Images open fitted to the window. Zoom with a pinch, ⌘ and scroll or ⌘+ and ⌘-, and drag to move around.",
+      "Links to pictures and videos outside the session's folder open in Ladder too, instead of your editor.",
+      "Terminal tabs stay readable: the state is an icon, and when there are many a menu lists them all and closes the finished ones. The agent's old finished commands close on their own.",
+      "Type /plan with a goal in a new chat to get an executable plan right away.",
+      "Sessions opened by a plan, a handoff or another agent join the sidebar group of the session they came from.",
+      "The agent knows when you write from the phone: it answers briefly and puts text to copy in its own block. Delegated sessions no longer fill the lists on the phone.",
+      "Fixed: a session that got new messages before you opened it could show only those, without the rest of the chat.",
+      "Fixed: plan limits keep their percentage instead of turning into a plain OK.",
+    ],
+  },
+  {
     date: "2026-12-09",
     title: "Pictures, videos and MCP Apps in the chat",
     summary: "Ladder 0.2.0: what your agent's tools make shows up where you are reading.",
