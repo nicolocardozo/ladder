@@ -269,6 +269,7 @@ const it: Record<string, string> = {
   'Terminals of the other sessions': 'Terminali delle altre sessioni',
   '{n} in other sessions': '{n} in altre sessioni',
   'Close terminals of other sessions ({n})': 'Chiudi i terminali delle altre sessioni ({n})',
+  'All terminals ({n})': 'Tutti i terminali ({n})',
   'Close finished ({n})': 'Chiudi quelli finiti ({n})',
   'Close all ({n})': 'Chiudi tutti ({n})',
   'Output from terminal “{title}”:': 'Output del terminale “{title}”:',

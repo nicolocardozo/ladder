@@ -242,7 +242,7 @@ const TOOLS: ToolDef[] = [
   {
     name: 'run_in_terminal',
     description:
-      'Run a shell command in a new terminal of this Ladder session that the user can see, in your working folder (your git worktree when you have one), and get its exit code and the last lines of its output. Use it instead of telling the user to copy a command and run it themselves: builds, test suites, dev servers, watchers, deploy or release scripts, anything long-running or that the user should be able to watch or answer prompts in. For quick commands whose output you only need yourself, keep using your own shell tool. Do not prefix the command with cd to your folder: it already runs there. The call waits up to wait_sec seconds (default 30) for the command to end; if it is still running you get its terminalId and the output so far, and it keeps running: follow it with read_terminal, stop it with stop_terminal. If it waits for input or a login, tell the user to answer in that terminal. The user may have to approve the command first; if they refuse you get an error.',
+      'Run a shell command in a new terminal of this Ladder session that the user can see, in your working folder (your git worktree when you have one), and get its exit code and the last lines of its output. Use it instead of telling the user to copy a command and run it themselves: builds, test suites, dev servers, watchers, deploy or release scripts, anything long-running or that the user should be able to watch or answer prompts in. For quick commands whose output you only need yourself, keep using your own shell tool. Do not prefix the command with cd to your folder: it already runs there. The call waits up to wait_sec seconds (default 30) for the command to end; if it is still running you get its terminalId and the output so far, and it keeps running: follow it with read_terminal, stop it with stop_terminal. If it waits for input or a login, tell the user to answer in that terminal. Once you have read how they ended, only your last few finished terminals stay open. The user may have to approve the command first; if they refuse you get an error.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -273,7 +273,7 @@ const TOOLS: ToolDef[] = [
   },
   {
     name: 'stop_terminal',
-    description: 'Stop the process running in a terminal you started with run_in_terminal (and everything it started), for example a dev server you no longer need. The terminal stays with its output.',
+    description: 'Stop the process running in a terminal you started with run_in_terminal (and everything it started), for example a dev server you no longer need. The answer has its last lines.',
     inputSchema: { type: 'object', additionalProperties: false, required: ['terminalId'], properties: { terminalId: { type: 'string', description: 'Id returned by run_in_terminal.' } } },
     readOnly: false
   }

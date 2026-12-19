@@ -1,13 +1,13 @@
 // Terminal panel at the bottom or right (⌃`): the terminals of the session you are in (its setup, services, the agent's
 // commands, the shells opened from it) plus the project's own, in tabs. Those of the other sessions stay alive and are
 // one click away in the "N in other sessions" menu. They stay alive when you switch project or close the panel; they close
-// only on request: the ×, a tab's menu or that menu.
+// on request (the ×, a tab's menu or that menu), except the agent's oldest finished commands, which the host closes.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { ChevronDown, ChevronRight, Layers, PanelBottom, PanelRight, Play, Plus, RotateCcw, SquareTerminal, X } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, CircleAlert, CircleStop, Layers, PanelBottom, PanelRight, Play, Plus, RotateCcw, SquareTerminal, X } from 'lucide-react'
 import type { TerminalInfo } from '@shared/protocol'
 import { request, send } from '@/lib/host-client'
-import { disposeTerminal, focusNextTerminal } from '@/lib/terminal-registry'
+import { disposeTerminal, focusNextTerminal, focusTerminal } from '@/lib/terminal-registry'
 import { cn } from '@/lib/utils'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -24,6 +24,31 @@ const shownPanels = new Set<string>()
 
 /** Start actions and worktree services are processes launched by Ladder: same icon, port and restart. */
 const launched = (terminal: TerminalInfo) => terminal.kind === 'run' || terminal.kind === 'service'
+
+/** Ended for good. A stopped service isn't: its tab is where it gets restarted. */
+const isFinished = (terminal: TerminalInfo) => terminal.state !== 'running' && terminal.kind !== 'service'
+
+const endedLabel = (terminal: TerminalInfo): string => (terminal.state === 'stopped' ? t('stopped') : terminal.exitCode ? t('exited {code}', { code: terminal.exitCode }) : t('done'))
+
+/** What the terminal is while it runs, how it ended afterwards: one icon, so a tab needs no room for the state. */
+function TerminalIcon({ terminal }: { terminal: TerminalInfo }) {
+  if (terminal.state === 'running') return launched(terminal) ? <Play aria-hidden className="size-3 shrink-0" /> : <SquareTerminal aria-hidden className="size-3 shrink-0" />
+  const failed = terminal.state === 'exited' && !!terminal.exitCode
+  const Icon = terminal.state === 'stopped' ? CircleStop : failed ? CircleAlert : Check
+  return <Icon role="img" aria-label={endedLabel(terminal)} className={cn('size-3 shrink-0', failed ? 'text-destructive' : 'text-faint')} />
+}
+
+/** A terminal in a menu: there is room for the port and the state in words. */
+function TerminalEntry({ terminal }: { terminal: TerminalInfo }) {
+  return (
+    <>
+      {launched(terminal) ? <Play aria-hidden className="size-3 shrink-0" /> : <SquareTerminal aria-hidden className="size-3 shrink-0" />}
+      <span className="min-w-0 truncate">{terminal.title}</span>
+      {terminal.kind === 'service' && terminal.port && <span className="shrink-0 font-mono text-xs text-faint">:{terminal.port}</span>}
+      {terminal.state !== 'running' && <span className={cn('ml-auto shrink-0 pl-2 text-xs', terminal.exitCode ? 'text-destructive' : 'text-faint')}>{endedLabel(terminal)}</span>}
+    </>
+  )
+}
 
 /** Panel terminals for a project: shells, actions and services, not the CLIs of terminal sessions. */
 export function usePanelTerminals(projectId: string | null): TerminalInfo[] {
@@ -61,6 +86,16 @@ export async function newShell(projectId: string, sessionId: string | null, cwd?
   return terminal
 }
 
+/** Selects a terminal and gives it the keyboard. The one already shown is not mounted again, so it is focused directly. */
+function showTerminal(projectId: string, id: string, current: string | undefined): void {
+  if (id === current) {
+    requestAnimationFrame(() => focusTerminal(id))
+    return
+  }
+  focusNextTerminal()
+  useApp.getState().setTerminalPanel(projectId, { active: id })
+}
+
 export function closeTerminal(id: string): void {
   disposeTerminal(id)
   send({ type: 'terminal.close', id })
@@ -79,19 +114,32 @@ export function TerminalPanel({ projectId, sessionId, cwd, composerKey }: Termin
   const { here: terminals, elsewhere } = useSessionTerminals(usePanelTerminals(projectId), sessionId)
   const elsewhereIds = elsewhere.flatMap((group) => group.terminals.map((terminal) => terminal.id))
   const elsewhereCount = elsewhereIds.length
-  const elsewhereFinished = elsewhere.flatMap((group) => group.terminals.filter((terminal) => terminal.state !== 'running').map((terminal) => terminal.id))
+  const elsewhereFinished = elsewhere.flatMap((group) => group.terminals.filter(isFinished).map((terminal) => terminal.id))
   const height = panel?.height ?? DEFAULT_TERMINAL_HEIGHT
   const width = panel?.width ?? DEFAULT_TERMINAL_WIDTH
   const right = panel?.side === 'right'
   const active = terminals.find((t) => t.id === panel?.active) ?? terminals[terminals.length - 1] ?? null
   const [opening, setOpening] = useState(false)
   const tabsRef = useRef<HTMLDivElement>(null)
+  const finished = terminals.filter(isFinished).map((terminal) => terminal.id)
 
-  // With many terminals the strip scrolls: the active tab is kept in view.
+  // Tabs out of sight: the strip has no scrollbar, so a menu with all of them appears next to it.
+  const [overflowing, setOverflowing] = useState(false)
+  useEffect(() => {
+    const strip = tabsRef.current
+    if (!strip) return
+    const check = () => setOverflowing(strip.scrollWidth > strip.clientWidth + 1)
+    check()
+    const observer = new ResizeObserver(check)
+    observer.observe(strip)
+    return () => observer.disconnect()
+  }, [terminals])
+
+  // With many terminals the strip scrolls: the active tab is kept in view, also when the menu takes some of its room.
   useEffect(() => {
     if (!active) return
     tabsRef.current?.querySelector<HTMLElement>(`[data-terminal-id="${CSS.escape(active.id)}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-  }, [active?.id])
+  }, [active?.id, overflowing])
 
   /** Closing every terminal hides the panel instead of opening a new one. */
   const closeMany = (ids: string[]) => {
@@ -162,8 +210,10 @@ export function TerminalPanel({ projectId, sessionId, cwd, composerKey }: Termin
                 <ContextMenuTrigger
                   data-terminal-id={terminal.id}
                   className={cn(
-                    // A minimum width: with many terminals the strip scrolls instead of squeezing tabs into each other.
-                    'group flex h-6 max-w-[220px] min-w-[96px] shrink items-center gap-1 rounded-md pr-0.5 pl-2 text-xs select-none',
+                    // A minimum width that always leaves room for part of the title: with many terminals the strip scrolls
+                    // instead of squeezing tabs into each other.
+                    'group flex h-6 max-w-[200px] shrink items-center gap-1 rounded-md pr-0.5 pl-2 text-xs select-none',
+                    terminal.kind === 'service' && terminal.port ? 'min-w-[152px]' : 'min-w-[120px]',
                     selected ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground data-[popup-open]:bg-accent/60'
                   )}
                 >
@@ -171,21 +221,14 @@ export function TerminalPanel({ projectId, sessionId, cwd, composerKey }: Termin
                     type="button"
                     role="tab"
                     aria-selected={selected}
-                    onClick={() => {
-                      focusNextTerminal()
-                      setPanel(projectId, { active: terminal.id })
-                    }}
-                    title={`${terminal.command ?? terminal.title} · ${terminal.cwd}${terminal.port ? ` · LADDER_PORT ${terminal.port}` : ''}`}
+                    onClick={() => showTerminal(projectId, terminal.id, active?.id)}
+                    title={`${terminal.command ?? terminal.title} · ${terminal.cwd}${terminal.port ? ` · LADDER_PORT ${terminal.port}` : ''}${terminal.state !== 'running' ? ` · ${endedLabel(terminal)}` : ''}`}
                     className="flex min-w-0 flex-1 items-center gap-1.5 outline-none focus-visible:underline"
                   >
-                    {launched(terminal) ? <Play className="size-3 shrink-0" /> : <SquareTerminal className="size-3 shrink-0" />}
-                    <span className="truncate">{terminal.title}</span>
-                    {launched(terminal) && terminal.port && <span className="shrink-0 font-mono text-xs text-faint">:{terminal.port}</span>}
-                    {terminal.state !== 'running' && (
-                      <span className={cn('shrink-0 text-xs', terminal.exitCode ? 'text-destructive' : 'text-faint')}>
-                        {terminal.state === 'stopped' ? t('stopped') : terminal.exitCode ? t('exited {code}', { code: terminal.exitCode }) : t('done')}
-                      </span>
-                    )}
+                    <TerminalIcon terminal={terminal} />
+                    <span className="min-w-0 truncate">{terminal.title}</span>
+                    {/* Only services have a port of their own: the others share the folder's, shown once at the end of the bar. */}
+                    {terminal.kind === 'service' && terminal.port && <span className="shrink-0 font-mono text-xs text-faint">:{terminal.port}</span>}
                   </button>
                   <button
                     type="button"
@@ -204,6 +247,7 @@ export function TerminalPanel({ projectId, sessionId, cwd, composerKey }: Termin
                   <ContextMenuItem disabled={toRight.length === 0} onClick={() => closeMany(toRight)}>
                     {t('Close to the right')}
                   </ContextMenuItem>
+                  {finished.length > 0 && <ContextMenuItem onClick={() => closeMany(finished)}>{t('Close finished ({n})', { n: finished.length })}</ContextMenuItem>}
                   {elsewhereCount > 0 && (
                     <ContextMenuItem onClick={() => elsewhereIds.forEach(closeTerminal)}>{t('Close terminals of other sessions ({n})', { n: elsewhereCount })}</ContextMenuItem>
                   )}
@@ -216,6 +260,38 @@ export function TerminalPanel({ projectId, sessionId, cwd, composerKey }: Termin
             )
           })}
         </div>
+        {overflowing && (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              aria-label={t('All terminals ({n})', { n: terminals.length })}
+              title={t('All terminals ({n})', { n: terminals.length })}
+              className="inline-flex h-6 shrink-0 items-center gap-0.5 rounded-md px-1.5 text-xs text-muted-foreground tabular-nums outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 data-[popup-open]:bg-accent"
+            >
+              {terminals.length}
+              <ChevronDown aria-hidden className="size-3" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-auto max-w-80 min-w-56">
+              {finished.length > 0 && (
+                <>
+                  <DropdownMenuItem onClick={() => closeMany(finished)} className="text-sm">
+                    {t('Close finished ({n})', { n: finished.length })}
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                </>
+              )}
+              {terminals.map((terminal) => (
+                <DropdownMenuItem
+                  key={terminal.id}
+                  aria-current={terminal.id === active?.id || undefined}
+                  onClick={() => showTerminal(projectId, terminal.id, active?.id)}
+                  className={cn('gap-2 text-sm', terminal.id === active?.id && 'font-medium')}
+                >
+                  <TerminalEntry terminal={terminal} />
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
         <button
           type="button"
           aria-label={t('New terminal')}
@@ -258,14 +334,7 @@ export function TerminalPanel({ projectId, sessionId, cwd, composerKey }: Termin
                       }}
                       className="gap-2 text-sm"
                     >
-                      {launched(terminal) ? <Play className="size-3 shrink-0" /> : <SquareTerminal className="size-3 shrink-0" />}
-                      <span className="min-w-0 truncate">{terminal.title}</span>
-                      {terminal.port && <span className="shrink-0 font-mono text-xs text-faint">:{terminal.port}</span>}
-                      {terminal.state !== 'running' && (
-                        <span className={cn('ml-auto shrink-0 pl-2 text-xs', terminal.exitCode ? 'text-destructive' : 'text-faint')}>
-                          {terminal.state === 'stopped' ? t('stopped') : terminal.exitCode ? t('exited {code}', { code: terminal.exitCode }) : t('done')}
-                        </span>
-                      )}
+                      <TerminalEntry terminal={terminal} />
                     </DropdownMenuItem>
                   ))}
                 </DropdownMenuGroup>

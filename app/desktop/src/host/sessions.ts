@@ -74,7 +74,7 @@ import { LadderMcpServer, parseReport, toolsForRole, type DelegateArgs, type Han
 import { isReadOnlyBash } from './claude/read-only'
 import { Plans } from './plans'
 import { AgentSessions, type SessionReport, type StartSpec } from './agent-sessions'
-import { AgentTerminals, commandTitle } from './agent-terminals'
+import { AgentTerminals, commandTitle, finishedToClose } from './agent-terminals'
 import { decideWait } from './session-wait'
 import { markOf } from '../cli/follow-mark.ts'
 import type { CliInstall } from './cli-install'
@@ -1645,6 +1645,7 @@ export class Host {
         return null
       }
       case 'terminal.restart':
+        this.agentTerminals.restarted(command.id)
         return this.restartTerminal(command.id)
       case 'terminal.clear':
         this.terminals.clear(command.id)
@@ -2960,7 +2961,7 @@ export class Host {
   /**
    * Runs a command in a terminal of the session, in its folder (the worktree when it has one). The user's Run button reuses an
    * exited terminal with the same command, so running a block again does not pile up tabs; the agent always gets a new one,
-   * because it reads that terminal's output and exit code.
+   * because it reads that terminal's output and exit code, and its oldest finished ones are closed.
    */
   private runInSessionTerminal(sessionId: string, command: string, title: string, origin: 'agent' | null): TerminalInfo {
     const row = this.mustRow(sessionId)
@@ -2968,6 +2969,11 @@ export class Host {
     if (!origin) {
       const reusable = this.terminals.bySession(sessionId, 'run').find((term) => term.command === command && term.cwd === cwd && !term.origin && !this.terminals.isAlive(term.id))
       if (reusable) return this.terminals.restart(reusable.id)
+    } else {
+      const panel = this.uiStateOf(row.project_id)?.terminal
+      const viewing = panel?.open ? panel.active : null
+      const keep = (id: string) => id === viewing || this.agentTerminals.isUnread(id) || this.terminals.isAlive(id)
+      for (const id of finishedToClose(this.terminals.bySession(sessionId, 'run'), keep)) void this.terminals.close(id)
     }
     return this.terminals.spawn({ projectId: row.project_id, sessionId, kind: 'run', title, cwd, command, port: this.ports.allocate(cwd), ...(origin ? { origin } : {}) })
   }

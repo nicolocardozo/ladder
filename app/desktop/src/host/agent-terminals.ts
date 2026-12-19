@@ -9,7 +9,7 @@ import type { PermissionLevel, TerminalInfo } from '../shared/protocol'
 export type TerminalTool = 'run_in_terminal' | 'read_terminal' | 'stop_terminal'
 export const TERMINAL_TOOLS: ReadonlySet<string> = new Set<TerminalTool>(['run_in_terminal', 'read_terminal', 'stop_terminal'])
 
-export const TERMINAL_LIMITS = { command: 4000, title: 80, waitSec: 600, waitDefaultSec: 30, lines: 400, linesDefault: 120, running: 6, outputChars: 12_000 }
+export const TERMINAL_LIMITS = { command: 4000, title: 80, waitSec: 600, waitDefaultSec: 30, lines: 400, linesDefault: 120, running: 6, outputChars: 12_000, finishedKept: 3 }
 
 export interface TerminalCaller {
   projectId: string
@@ -48,8 +48,23 @@ export function commandTitle(command: string, max = TERMINAL_LIMITS.title): stri
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat
 }
 
+/**
+ * The agent's finished terminals to close before it opens another one: every command gets its own tab, so without a limit a long
+ * session buries the user's. The most recent ones stay, and so do those in `keep`.
+ */
+export function finishedToClose(terminals: TerminalInfo[], keep: (id: string) => boolean): string[] {
+  return terminals
+    .filter((term) => term.kind === 'run' && term.origin === 'agent' && term.state !== 'running')
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .slice(TERMINAL_LIMITS.finishedKept)
+    .filter((term) => !keep(term.id))
+    .map((term) => term.id)
+}
+
 export class AgentTerminals {
   private readonly deps: AgentTerminalsDeps
+  /** Terminals whose end the agent has not read yet: a build started early can end after many short commands. */
+  private readonly unread = new Set<string>()
 
   constructor(deps: AgentTerminalsDeps) {
     this.deps = deps
@@ -70,6 +85,16 @@ export class AgentTerminals {
       default:
         return fail('Unknown tool.')
     }
+  }
+
+  /** The end of this run was not reported to the agent: closing the terminal would lose its exit code and output. */
+  isUnread(terminalId: string): boolean {
+    return this.unread.has(terminalId)
+  }
+
+  /** The user started an agent's terminal again: its new output is not old, whatever its creation date. */
+  restarted(terminalId: string): void {
+    if (this.deps.get(terminalId)?.origin === 'agent') this.unread.add(terminalId)
   }
 
   private waitSec(input: Record<string, unknown>): number | Answer {
@@ -103,6 +128,7 @@ export class AgentTerminals {
       if (this.running(sessionId) >= TERMINAL_LIMITS.running) return fail('Too many of your commands are already running. Stop one with stop_terminal first.')
     }
     const terminal = this.deps.spawn(sessionId, command, title)
+    this.unread.add(terminal.id)
     return this.report(terminal.id, wait, TERMINAL_LIMITS.linesDefault, signal)
   }
 
@@ -113,7 +139,7 @@ export class AgentTerminals {
   private own(sessionId: string, input: Record<string, unknown>): TerminalInfo | Answer {
     const id = typeof input.terminalId === 'string' ? input.terminalId : ''
     const terminal = id ? this.deps.get(id) : null
-    if (!terminal || terminal.sessionId !== sessionId) return fail('No terminal with this terminalId in your session. Use the id returned by run_in_terminal.')
+    if (!terminal || terminal.sessionId !== sessionId) return fail('No terminal with this terminalId in your session. Use the id returned by run_in_terminal: only the last finished ones are kept, older ones are closed.')
     return terminal
   }
 
@@ -158,7 +184,8 @@ export class AgentTerminals {
       if (onAbort) signal.removeEventListener('abort', onAbort)
     }
     const terminal = this.deps.get(terminalId)
-    if (!terminal) return fail('The terminal was closed by the user.')
+    if (terminal?.state !== 'running') this.unread.delete(terminalId)
+    if (!terminal) return fail('The terminal was closed.')
     let output = ''
     try {
       output = clip(this.deps.output(terminalId, lines), TERMINAL_LIMITS.outputChars)
