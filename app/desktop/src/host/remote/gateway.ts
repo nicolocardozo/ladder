@@ -130,6 +130,12 @@ function safeError(error: string): string {
   return flat.length > 140 ? `${flat.slice(0, 139)}…` : flat
 }
 
+/**
+ * Child sessions (advice, delegations, reviews) stay on the Mac: there they open from the parent's card, while the phone would list
+ * them among the user's own sessions. Their permission requests already go to the parent session.
+ */
+const isPhoneSession = (session: SessionSummary): boolean => !session.parent
+
 export function toRemoteSnapshot(full: Extract<HostEvent, { type: 'snapshot' }>, extras: Pick<RemoteSnapshot, 'permissionsMax' | 'prefs'> & { defaults?: RemoteSnapshot['defaults'] }): RemoteSnapshot {
   const ui: RemoteSnapshot['ui'] = {}
   for (const [projectId, state] of Object.entries(full.ui)) {
@@ -139,7 +145,7 @@ export function toRemoteSnapshot(full: Extract<HostEvent, { type: 'snapshot' }>,
       ...(state.seenAt !== undefined ? { seenAt: state.seenAt } : {})
     }
   }
-  return { type: 'snapshot', projects: full.projects, sessions: full.sessions, ui, ...(full.projectGroups ? { projectGroups: full.projectGroups } : {}), agents: full.agents.map(toRemoteAgent), profiles: (full.profiles ?? []).map((p) => ({ id: p.id, agent: p.agent, name: p.name, isDefault: p.isDefault })), defaults: extras.defaults ?? {}, permissionsMax: extras.permissionsMax, prefs: extras.prefs }
+  return { type: 'snapshot', projects: full.projects, sessions: full.sessions.filter(isPhoneSession), ui, ...(full.projectGroups ? { projectGroups: full.projectGroups } : {}), agents: full.agents.map(toRemoteAgent), profiles: (full.profiles ?? []).map((p) => ({ id: p.id, agent: p.agent, name: p.name, isDefault: p.isDefault })), defaults: extras.defaults ?? {}, permissionsMax: extras.permissionsMax, prefs: extras.prefs }
 }
 
 /** A remote connection: it is also the `origin` the Host associates with subscriptions. */
@@ -401,6 +407,7 @@ export class RemoteGateway {
         .catch(() => undefined)
       return
     } else if (isForwardedEventType(event.type)) {
+      if (event.type === 'session.upsert' && !isPhoneSession(event.session)) return
       // The account email and the CLI path do not leave the Mac.
       if (event.type === 'agent.status') out = { ...event, status: toRemoteAgent(event.status) } as unknown as RemoteEvent
       // The account without the configuration folder.

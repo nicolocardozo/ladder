@@ -5909,12 +5909,12 @@ export class Host {
     return project.isGit ? listFiles(project.path) : (await listTree(project.path)).files
   }
 
-  /** Archived sessions of a project, paged (remote command project.sessions.archived). */
+  /** Archived sessions of a project, paged (remote command project.sessions.archived). Child sessions are skipped here, before paging. */
   archivedSessions(projectId: string, before?: number, limit?: number): SessionSummary[] {
     if (!this.projects.has(projectId)) throw new Error(t('Project not found.'))
     const size = Math.min(Math.max(Math.floor(limit ?? 30), 1), 100)
     return [...this.rows.values()]
-      .filter((r) => r.project_id === projectId && r.archived && (before === undefined || r.updated_at < before))
+      .filter((r) => r.project_id === projectId && r.archived && !r.parent && (before === undefined || r.updated_at < before))
       .sort((a, b) => b.updated_at - a.updated_at)
       .slice(0, size)
       .map((r) => this.summary(r.id))

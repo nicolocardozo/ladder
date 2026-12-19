@@ -446,6 +446,21 @@ test('events: only allowed types, and session.items only for followed sessions',
   assert.equal(c.events.length, 3)
 })
 
+test('child sessions never reach the phone: snapshot and updates', async () => {
+  const session = (id: string, parent: unknown) => ({ id, projectId: 'p1', parent })
+  const child = { sessionId: 's1', role: 'delegate', itemId: 'i' }
+  const env = setup()
+  env.fake.host.snapshot = async () => ({ ...snapshotEvent, sessions: [session('s1', null), session('s2', child), session('s3', undefined)] }) as never
+  const c = await connect({ env })
+  const hello = (await c.call({ type: 'hello' })) as { data: { sessions: { id: string }[] } }
+  assert.deepEqual(hello.data.sessions.map((s) => s.id), ['s1', 's3'])
+
+  c.gateway.broadcast({ type: 'session.upsert', session: session('s2', child) } as unknown as HostEvent)
+  c.gateway.broadcast({ type: 'session.upsert', session: session('s1', null) } as unknown as HostEvent)
+  await c.flush()
+  assert.deepEqual(c.events.map((e) => e.kind === 'event' && e.event.type === 'session.upsert' && e.event.session.id), ['s1'])
+})
+
 test('session.watch: at most 8, the least recent one stops', async () => {
   const c = await connect()
   for (let i = 0; i < MAX_WATCHED; i++) await c.call({ type: 'session.watch', sessionId: `s${i}`, on: true })
