@@ -17,10 +17,10 @@ import { formatDuration, turnSummary } from './format'
 import { Markdown } from './markdown'
 import { FinalPlanAction, OpenPlanButton } from './plan-bits'
 import { PlanCard } from './plan-card'
-import { RequestCard, ResolvedRequest } from './request-card'
+import { AnsweredQuestions, RequestCard, ResolvedRequest } from './request-card'
 import { ToolAppFrame, TurnMedia, turnMedia } from './tool-media'
 import { MonoTitle, ToolRow } from './tool-row'
-import type { AgentStartItem, AssistantItem, CommandItem, CompactedItem, NoticeItem, PlanItem, ToolItem, Turn, TurnEndItem, UserItem } from './turns'
+import { isAnsweredQuestion, type AgentStartItem, type AssistantItem, type CommandItem, type CompactedItem, type NoticeItem, type PlanItem, type RequestItem, type ToolItem, type Turn, type TurnEndItem, type UserItem } from './turns'
 
 /** In running turns a long group of tools shows only the last ones. */
 const LIVE_GROUP_LIMIT = 8
@@ -252,11 +252,11 @@ function StepsList({
 
 type Segment = { kind: 'group'; items: ChatItem[] } | { kind: 'item'; item: ChatItem }
 
-/** Groups consecutive tools and closed requests; texts and notices stay on their own. */
+/** Groups consecutive tools and closed requests; texts, notices and answered questions stay on their own. */
 function segment(steps: ChatItem[]): Segment[] {
   const out: Segment[] = []
   for (const item of steps) {
-    if (item.kind === 'tool' || item.kind === 'request') {
+    if (item.kind === 'tool' || (item.kind === 'request' && !isAnsweredQuestion(item))) {
       const last = out[out.length - 1]
       if (last && last.kind === 'group') last.items.push(item)
       else out.push({ kind: 'group', items: [item] })
@@ -448,13 +448,13 @@ export const TurnRow = memo(function TurnRow({ turn, live, run, activity, divide
 
   const summarize = end !== null && turn.toolCount > 0
   if (summarize) {
-    // Messages inserted into the turn stay visible even with the turn summarized: after the summary, in order.
-    const inserted = turn.steps.filter((s): s is UserItem => s.kind === 'user')
+    // What the user said during the turn (inserted messages, answers to questions) stays visible even with the turn summarized: after the summary, in order.
+    const inserted = turn.steps.filter((s): s is UserItem | RequestItem => s.kind === 'user' || isAnsweredQuestion(s))
     // Plan cards never collapse into the summary: they stay visible after it.
     const plans = turn.steps.filter((s): s is PlanItem => s.kind === 'plan')
-    const summarized = inserted.length || plans.length ? { ...turn, steps: turn.steps.filter((s) => s.kind !== 'user' && s.kind !== 'plan') } : turn
+    const summarized = inserted.length || plans.length ? { ...turn, steps: turn.steps.filter((s) => s.kind !== 'user' && s.kind !== 'plan' && !isAnsweredQuestion(s)) } : turn
     parts.push({ key: 'summary', ids: summarized.steps.map((s) => s.id), node: <SummaryRow turn={summarized} end={end} /> })
-    for (const message of inserted) parts.push({ key: message.id, ids: [message.id], node: <UserMessage item={message} /> })
+    for (const message of inserted) parts.push({ key: message.id, ids: [message.id], node: message.kind === 'user' ? <UserMessage item={message} /> : <AnsweredQuestions item={message} /> })
     for (const plan of plans) parts.push({ key: plan.id, ids: [plan.id], node: <PlanCard item={plan} /> })
   } else {
     for (const seg of segment(turn.steps)) {
@@ -480,6 +480,8 @@ export const TurnRow = memo(function TurnRow({ turn, live, run, activity, divide
         parts.push({ key: seg.item.id, ids: [seg.item.id], node: <NoticeLine item={seg.item} /> })
       } else if (seg.item.kind === 'user') {
         parts.push({ key: seg.item.id, ids: [seg.item.id], node: <UserMessage item={seg.item} /> })
+      } else if (seg.item.kind === 'request') {
+        parts.push({ key: seg.item.id, ids: [seg.item.id], node: <AnsweredQuestions item={seg.item} /> })
       } else if (seg.item.kind === 'compacted') {
         parts.push({ key: seg.item.id, ids: [seg.item.id], node: <CompactedLine item={seg.item} /> })
       } else if (seg.item.kind === 'plan') {

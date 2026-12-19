@@ -4036,7 +4036,7 @@ export class Host {
     if ('optionId' in response && !item.options.some((o) => o.id === response.optionId)) throw new Error(t('That option is not available for this request.'))
     const text = resolution ?? describeResponse(item, response)
     runtime.pending.delete(requestId)
-    this.upsertItem(sessionId, { ...item, state: 'resolved', resolution: text, via, ...(viaDevice ? { viaDevice } : {}) })
+    this.upsertItem(sessionId, { ...item, state: 'resolved', resolution: text, ...('answers' in response ? { answers: response.answers } : {}), via, ...(viaDevice ? { viaDevice } : {}) })
     if (runtime.pending.size === 0) this.updateRow(sessionId, { run_state: 'running' })
     this.emitSummary(sessionId)
     this.attention({ kind: 'resolved', sessionId, itemId: requestId })

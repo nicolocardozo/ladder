@@ -667,6 +667,16 @@ export function requestFixture(): Fixture {
 export function questionFixture(): Fixture {
   const b = new ConversationBuilder()
   history(b)
+  // Finished turn: the answered questions stay visible after the closed steps. The resolution alone is how older sessions saved them.
+  b.turn()
+  b.user('Plan the next wave of work.')
+  b.tool('read', 'Read', 'Reads docs/waves.md', 'docs/waves.md', { ms: 100 })
+  const choice = (question: string, labels: string[]): Question => ({ question, header: null, multiSelect: false, options: labels.map((label) => ({ label, description: null })) })
+  b.question([choice('Which lane goes first?', ['Budget', 'Dashboard']), choice('Who runs it?', ['This session', 'A new session'])], 'resolved', 'Budget, A new session')
+  b.question([choice('Start without the pending issue?', ['Yes', 'No'])], 'resolved', 'Yes')
+  b.tool('command', 'Bash', 'Runs git fetch', 'git fetch', { ms: 900 })
+  b.assistant('The budget lane starts in a new session.', false, 2_000)
+  b.end({ durationMs: 60_000, counts: { commands: 1, edits: 0, reads: 1, searches: 0 } })
   b.turn()
   b.user('Passa la sessione a cookie httpOnly: nessun token leggibile dal client.')
   b.tool('search', 'Grep', 'Cerca localStorage', 'localStorage', {

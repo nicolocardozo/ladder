@@ -439,6 +439,52 @@ export function RequestCard({ item }: { item: RequestItem }) {
   return item.requestType === 'question' ? <QuestionCard item={item} /> : <PermissionCard item={item} />
 }
 
+/** "from Alex's phone", next to an answer given from the phone. */
+function FromPhone({ item }: { item: RequestItem }) {
+  if (item.via !== 'phone') return null
+  return (
+    <span className="inline-flex max-w-[45%] shrink-0 items-center gap-1 text-xs text-faint">
+      <Smartphone aria-hidden className="size-3 shrink-0" strokeWidth={2} />
+      <span className="truncate">{item.viaDevice ? t('from {device}', { device: item.viaDevice }) : t('from phone')}</span>
+    </span>
+  )
+}
+
+/** Answered questions: every question in full with the answer given under it. */
+export const AnsweredQuestions = memo(function AnsweredQuestions({ item }: { item: RequestItem }) {
+  const questions = item.questions ?? []
+  // Without the answers by question, the joined text belongs to the only question, or goes below all of them.
+  const answerOf = (question: string) => item.answers?.[question] ?? (questions.length === 1 ? item.resolution : null)
+  const joined = !item.answers && questions.length > 1 ? item.resolution : null
+  const label = plural(questions.length, 'Question answered', '{n} questions answered')
+  return (
+    <div
+      data-item-id={item.id}
+      role="group"
+      aria-label={label}
+      className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2.5 rounded-xl border border-border px-4 py-3 text-sm leading-[1.45] dark:border-input/60"
+    >
+      <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+        <CircleQuestionMark aria-hidden className="size-3.5 shrink-0" strokeWidth={2} />
+        <span>{label}</span>
+        <FromPhone item={item} />
+      </div>
+      <dl className="grid min-w-0 gap-2.5">
+        {questions.map((q, i) => {
+          const answer = answerOf(q.question)
+          return (
+            <div key={i} className="grid min-w-0 gap-0.5">
+              <dt className="break-words whitespace-pre-wrap text-muted-foreground">{q.question}</dt>
+              {answer ? <dd className="break-words whitespace-pre-wrap font-medium text-foreground">{answer}</dd> : null}
+            </div>
+          )
+        })}
+      </dl>
+      {joined ? <p className="break-words whitespace-pre-wrap font-medium text-foreground">{joined}</p> : null}
+    </div>
+  )
+})
+
 /** Closed request: "Approved · pnpm add -D msw", "Denied: use pnpm · …", "Expired · …". */
 export const ResolvedRequest = memo(function ResolvedRequest({ item }: { item: RequestItem }) {
   const expired = item.state === 'expired'
@@ -466,12 +512,7 @@ export const ResolvedRequest = memo(function ResolvedRequest({ item }: { item: R
         ) : null}
       </span>
       {/* Answer given from the phone: it comes after the command and is not shortened, so it reads even with a long command. */}
-      {item.via === 'phone' && (
-        <span className="inline-flex max-w-[45%] shrink-0 items-center gap-1 text-xs text-faint">
-          <Smartphone aria-hidden className="size-3 shrink-0" strokeWidth={2} />
-          <span className="truncate">{item.viaDevice ? t('from {device}', { device: item.viaDevice }) : t('from phone')}</span>
-        </span>
-      )}
+      <FromPhone item={item} />
     </div>
   )
 })

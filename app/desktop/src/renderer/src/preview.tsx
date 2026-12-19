@@ -823,7 +823,7 @@ function Preview() {
               ? `Approvato sempre: ${option.label.replace(/^Consenti sempre /, '')}`
               : 'Approvato'
       }
-      const resolved = { ...request, state: 'resolved' as const, resolution }
+      const resolved = { ...request, state: 'resolved' as const, resolution, ...('answers' in response ? { answers: response.answers } : {}) }
       const items = f.items.map((i) => (i === request ? resolved : i))
       const approved = !resolution.startsWith('Rifiutato')
       const seq = items[items.length - 1].seq + 1

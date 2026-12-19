@@ -48,6 +48,10 @@ export interface Turn {
   startedAt: number
 }
 
+/** A question with its answer: part of the conversation, so it never sits among the tool rows or closes into the summary. */
+export const isAnsweredQuestion = (item: ChatItem): item is RequestItem =>
+  item.kind === 'request' && item.requestType === 'question' && item.state === 'resolved' && !!item.questions?.length && (!!item.answers || !item.options.some((o) => o.kind === 'deny'))
+
 function sameValue(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true
   if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
@@ -248,6 +252,7 @@ export function estimateTurnHeight(turn: Turn, m: ChatColumn = DEFAULT_COLUMN): 
   for (const a of turn.advice) h += 56 + (a.entries.length > 1 ? 210 : 180) + 40
   // Messages inserted into the turn: rows of their own, even after the summary.
   const userHeight = (text: string, steered?: boolean) => Math.min(6, Math.ceil(text.length / m.userChars) + text.split('\n').length - 1) * m.line + 28 + (steered ? 18 : 0)
+  for (const step of turn.steps) if (isAnsweredQuestion(step)) h += 46 + (step.questions?.length ?? 0) * 52
   if (turn.end) {
     for (const step of turn.steps) if (step.kind === 'user') h += userHeight(step.text, step.steered)
     if (turn.toolCount > 0) h += 34
@@ -259,6 +264,7 @@ export function estimateTurnHeight(turn: Turn, m: ChatColumn = DEFAULT_COLUMN): 
     if (turn.end.stalled && turn.end.status === 'completed') h += 44
   } else {
     for (const step of turn.steps) {
+      if (isAnsweredQuestion(step)) continue
       if (step.kind === 'tool') h += 24
       else if (step.kind === 'user') h += userHeight(step.text, step.steered)
       else if (step.kind === 'assistant') h += textHeight(step.text, m.line, m.chars) * 0.8 + 12

@@ -574,6 +574,8 @@ export type ChatItem =
       state: 'open' | 'resolved' | 'expired'
       /** Text describing the answer given: "Approved", "Rejected: use pnpm". */
       resolution: string | null
+      /** Answers to `questions`, by question text. Absent on questions answered before this field existed: only `resolution` is left. */
+      answers?: Record<string, string>
       /** Proposed change for Edit and Write, as lines with - and +. */
       preview?: { text: string; lines: number; truncated: boolean } | null
       /** Where you answered: in the chat, from "Waiting" or from the notification. */

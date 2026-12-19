@@ -58,6 +58,8 @@ const it: Record<string, string> = {
   'Choose an answer to continue': 'Scegli una risposta per continuare',
   'Expired': 'Scaduta',
   'Answer sent': 'Risposta inviata',
+  'Question answered': 'Domanda con risposta',
+  '{n} questions answered': '{n} domande con risposta',
   'Approved': 'Approvato',
   'Completed': 'Completato',
   'Error': 'Errore',
