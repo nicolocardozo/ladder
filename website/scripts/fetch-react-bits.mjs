@@ -17,7 +17,7 @@ const REF_AFTER_RENDER = {
 
 const COMPONENTS = [
   { item: 'GhostFibers-TS-TW', file: 'GhostFibers.tsx', sha256: 'b4fc350dc4cc6117f1b061aac75ac3a869ac528e832003e1f23d46e073b948e8', patches: [REF_AFTER_RENDER] },
-  { item: 'GradientWaves-TS-TW', file: 'GradientWaves.tsx', sha256: '87aedb9cc36dfabf93b26ee96b694624febb6c8746d2d55685e3570f499aa5ce', patches: [REF_AFTER_RENDER] },
+  { item: 'GradientWaves-TS-TW', file: 'GradientWaves.tsx', sha256: '5477d783289346ff1b2d778c8320b37f1a0b6ac910db747e2ccc189e6113c4ef', patches: [REF_AFTER_RENDER] },
 ]
 
 const sha256 = (text) => createHash('sha256').update(text).digest('hex')
